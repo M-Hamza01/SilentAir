@@ -79,10 +79,13 @@ def decode_recording(samples, band="ultra", symbol_ms=SYMBOL_MS):
     """Locate and decode an FSK frame within a longer recording."""
     preamble = np.concatenate([tone(bit, band, symbol_ms) for bit in PREAMBLE])
     filtered = bandpass(samples, FREQUENCIES[band][0] - 500, FREQUENCIES[band][1] + 500)
-    if len(filtered) < len(preamble):
-        raise ValueError("recording is shorter than the FSK preamble")
-    start = int(np.argmax(xcorr(filtered, preamble)))
-    return decode_frame(filtered[start:], band, symbol_ms)
+    n_symbol = len(preamble) // len(PREAMBLE)
+    frame_length = len(preamble) + (PAYLOAD_LEN + 2) * 8 * n_symbol
+    if len(filtered) < frame_length:
+        raise ValueError("recording is shorter than one complete FSK frame")
+    valid_starts = len(filtered) - frame_length + 1
+    start = int(np.argmax(xcorr(filtered, preamble)[:valid_starts]))
+    return decode_frame(np.asarray(samples).ravel()[start:], band, symbol_ms)
 
 
 def save_wav(path, samples):

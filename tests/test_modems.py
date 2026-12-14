@@ -32,12 +32,24 @@ class CodingTests(unittest.TestCase):
         self.assertEqual(text, "NUST-EE353")
         self.assertTrue(valid)
 
-    def test_crc_rejects_a_corrupted_baseline_payload(self):
-        packet = bytearray(silentair.build_packet("NUST-EE353"))
-        packet[0] ^= 1
-        stored_crc = (packet[-2] << 8) | packet[-1]
+    def test_baseline_ignores_trailing_preamble_without_a_frame(self):
+        frame, _ = baseline_fsk.build_frame()
+        symbol_length = len(baseline_fsk.tone(0, "ultra"))
+        preamble_length = len(baseline_fsk.PREAMBLE) * symbol_length
+        recording = np.concatenate([frame * 0.5, np.zeros(2048), frame[:preamble_length]])
+        text, valid, _ = baseline_fsk.decode_recording(recording)
 
-        self.assertNotEqual(silentair.crc16(packet[:-2]), stored_crc)
+        self.assertTrue(valid)
+        self.assertEqual(text, silentair.MSG)
+
+    def test_baseline_rejects_a_corrupted_payload(self):
+        frame, _ = baseline_fsk.build_frame()
+        symbol_length = len(baseline_fsk.tone(0, "ultra"))
+        offset = len(baseline_fsk.PREAMBLE) * symbol_length
+        frame[offset : offset + symbol_length] = baseline_fsk.tone(1, "ultra")
+
+        _, valid, _ = baseline_fsk.decode_frame(frame)
+        self.assertFalse(valid)
 
 
 if __name__ == "__main__":

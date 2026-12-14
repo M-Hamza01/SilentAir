@@ -1,7 +1,7 @@
 """SilentAir ultrasonic modem and channel simulator.
 
 The modem uses four chirp symbols, periodic pilots, a systematic ``(10, 4)``
-block code, CRC-16, and soft combining across repeated frames. Run
+block code, a two-byte integrity check, and soft combining across repeated frames. Run
 ``python silentair.py selftest`` for a deterministic channel test.
 """
 import sys
@@ -11,7 +11,7 @@ import zlib
 import numpy as np
 
 FS = 48000
-MSG = "HI_HASHAM"
+MSG = "NUST-EE353"
 PAYLOAD_LEN = 10
 PKT_BYTES = PAYLOAD_LEN + 2
 SYNC_DUR = 0.22
@@ -24,7 +24,7 @@ BANDS = {
         sync_lo=12200, sync_hi=16400, bp_lo=11800, bp_hi=16700
     ),
     "ultra": dict(
-        name="True Ultrasonic 16.4-19.2 kHz (Inaudible)",
+        name="High-frequency acoustic 16.4-19.2 kHz",
         f_low=16400, f_mid=17800, f_high=19200,
         sync_lo=15600, sync_hi=19400, bp_lo=15200, bp_hi=19700
     ),
@@ -78,8 +78,9 @@ def xcorr(x, t):
     return np.abs(c[: len(x) - len(t) + 1])
 
 
-# Coding layer: (10, 4) block code, interleaver, and CRC-16
+# Coding layer: (10, 4) block code, interleaver, and truncated CRC-32
 def crc16(b):
+    """Return the low 16 bits of CRC-32 used by the frame format."""
     return zlib.crc32(bytes(b)) & 0xFFFF
 
 
@@ -458,14 +459,15 @@ def save_wav(fn, rec):
         wf.writeframes((np.clip(np.asarray(rec).flatten(), -1, 1) * 32767).astype("<i2").tobytes())
 
 
-def loopback_once(sd, band, cms, gms, rep, amp, verbose=True):
+def loopback_once(sd, band, cms, gms, rep, amp, verbose=True, recording_path=None):
     sig, bits = build_tx(MSG, band, cms, gms, amp, rep)
     pad = np.zeros(int(FS * 1.0), dtype=np.float32)
     rec = sd.playrec(np.concatenate([sig, pad]), samplerate=FS, channels=1, dtype="float32")
     sd.wait()
-    save_wav(f"loopback_{band}_v9.wav", rec)
+    recording_path = recording_path or f"loopback_{band}_v9.wav"
+    save_wav(recording_path, rec)
     if verbose:
-        print(f"   (saved loopback_{band}_v9.wav, peak RX={np.max(np.abs(rec)):.3f}, TX duration={len(sig)/FS:.1f}s)")
+        print(f"   (saved {recording_path}, peak RX={np.max(np.abs(rec)):.3f}, TX duration={len(sig)/FS:.1f}s)")
     return decode_rx(rec, band, cms, gms, tx_bits=bits, expected_rep=rep, verbose=verbose)
 
 
@@ -474,12 +476,20 @@ if __name__ == "__main__":
     opts = dict(a.split("=", 1) for a in args if "=" in a)
     pos = [a for a in args if "=" not in a and a not in ("excl", "wasapi")]
     mode = pos[0] if pos else "loopback"
+    usage = "usage: python silentair.py [selftest|loopback|batch|tx|rx] [high|ultra] [chirp_ms guard_ms] [rep=2 amp=0.65 n=5]"
+    if mode in ("-h", "--help"):
+        print(usage)
+        sys.exit()
+    if mode not in ("selftest", "loopback", "batch", "tx", "rx") or (len(pos) > 1 and pos[1] not in BANDS):
+        raise SystemExit(usage)
     band_arg = pos[1] if len(pos) > 1 and pos[1] in BANDS else None
     cms = float(pos[2]) if len(pos) > 2 else 22.0
     gms = float(pos[3]) if len(pos) > 3 else 20.0
     rep = int(opts.get("rep", 2))
     amp = float(opts.get("amp", 0.65))
     ntr = int(opts.get("n", 5))
+    if cms < 1000 / FS or gms < 0 or rep < 1 or not 0 < amp <= 1 or ntr < 1:
+        raise SystemExit(usage)
 
     if mode == "selftest":
         selftest()
@@ -509,7 +519,7 @@ if __name__ == "__main__":
         bers, snrs = [], []
         for i in range(ntr):
             print(f"--- trial {i+1}/{ntr}: {BANDS[band]['name']} ---")
-            r = loopback_once(sd, band, cms, gms, rep, amp)
+            r = loopback_once(sd, band, cms, gms, rep, amp, recording_path=f"loopback_{band}_trial_{i+1:02d}.wav")
             single += sum(r["ok_each"])
             tot += max(r["n_packets"], rep)
             comb += int(r["ok_combined"])
@@ -519,7 +529,7 @@ if __name__ == "__main__":
         print("=" * 65)
         print(f"SUMMARY: {BANDS[band]['name']} | chirp {cms:.0f}ms / guard {gms:.0f}ms | amp={amp}")
         if bers:
-            print(f"  Mean Ultrasonic SNR         : {np.mean(snrs):.1f} dB")
+            print(f"  Mean Correlation SNR        : {np.mean(snrs):.1f} dB")
             print(f"  Mean Raw Bit Error Rate     : {np.mean(bers):.2f}% (min {np.min(bers):.1f}%, max {np.max(bers):.1f}%)")
         print(f"  Single Packets Error-Free   : {single}/{tot} ({100*single/tot:.0f}%)")
         print(f"  Frame Delivery (rep={rep}) OK  : {comb}/{ntr} ({100*comb/ntr:.0f}%)")

@@ -1,0 +1,7 @@
+{
+  "name": "silentair-web",
+  "private": true,
+  "scripts": { "dev": "next dev -H 0.0.0.0", "build": "next build", "start": "next start -H 0.0.0.0" },
+  "dependencies": { "next": "latest", "react": "latest", "react-dom": "latest" },
+  "devDependencies": { "typescript": "^5", "@types/node": "^22", "@types/react": "^19", "@types/react-dom": "^19" }
+}

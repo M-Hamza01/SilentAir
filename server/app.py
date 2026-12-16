@@ -23,13 +23,19 @@ def health():
 
 @app.post("/api/encode")
 async def encode(req: Request):
-    d = await req.json()
-    band = d.get("band", "ultra")
+    try:
+        d = await req.json()
+        band, text = d.get("band", "ultra"), str(d.get("text", ""))
+        amp, rep = float(d.get("amp", 0.65)), int(d.get("rep", 2))
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(400, "malformed request body")
     if band not in sa.BANDS:
-        raise HTTPException(400, "bad band")
-    amp = min(max(float(d.get("amp", 0.65)), 0.05), 0.95)
-    rep = min(max(int(d.get("rep", 2)), 1), 3)
-    sig, _ = sa.build_tx(str(d.get("text", ""))[: sa.PAYLOAD_LEN], band, amp=amp, repeat=rep)
+        raise HTTPException(400, f"unknown band '{band}'")
+    # the modem would silently cut longer text, possibly mid-character
+    if len(text.encode("utf-8")) > sa.PAYLOAD_LEN:
+        raise HTTPException(400, f"text exceeds {sa.PAYLOAD_LEN} UTF-8 bytes")
+    amp, rep = min(max(amp, 0.05), 0.95), min(max(rep, 1), 3)
+    sig, _ = sa.build_tx(text, band, amp=amp, repeat=rep)
     return Response(sig.astype("<f4").tobytes(), media_type="application/octet-stream",
                     headers={"X-Sample-Rate": str(sa.FS), "X-Duration": f"{len(sig) / sa.FS:.2f}"})
 

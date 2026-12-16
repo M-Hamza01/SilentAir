@@ -97,9 +97,11 @@ export default function AppShell() {
           <span className="pill">Room · {cfg.room || "open"}</span>
         </div>
       </header>
-      <nav>{TABS.map((t) => <button key={t} className={t === tab ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}</nav>
-      {up === false && <p className="err banner">Backend offline. Start it with: python -m uvicorn server.app:app --port 8000</p>}
-      {h && h.payload_len !== FRAME_BYTES && <p className="err banner">Version mismatch: the backend carries {h.payload_len}-byte payloads but this app sends {FRAME_BYTES}-byte frames.</p>}
+      <nav className="tabs" role="tablist" aria-label="Sections">
+        {TABS.map((t) => <button key={t} role="tab" aria-selected={t === tab} className={t === tab ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}
+      </nav>
+      {up === false && <p className="banner">Backend offline. From the repo root run <code>python -m uvicorn server.app:app --host 0.0.0.0 --port 8000</code></p>}
+      {h && h.payload_len !== FRAME_BYTES && <p className="banner">Version mismatch: the backend carries {h.payload_len}-byte payloads but this app sends {FRAME_BYTES}-byte frames.</p>}
       <main>
         <div hidden={tab !== "Chat"}><Chat cfg={cfg} onEvent={onEvent} /></div>
         {tab === "Sound check" && <SoundCheck cfg={cfg} setCfg={setCfg} />}

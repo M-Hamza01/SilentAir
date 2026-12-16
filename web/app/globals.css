@@ -31,8 +31,11 @@ button, input, select { font:inherit; color:inherit }
 .pills { display:flex; flex-wrap:wrap; gap:.5rem }
 .pill { display:inline-flex; align-items:center; gap:.45rem; font-size:.8rem; padding:.3rem .75rem; border:1px solid var(--line); border-radius:99px; background:var(--card); color:var(--dim) }
 .pill i { width:7px; height:7px; border-radius:50%; background:var(--am) } .pill.ok i { background:var(--gr); box-shadow:0 0 0 3px rgba(74,222,128,.15) } .pill.bad i { background:var(--rd) }
-nav { display:flex; gap:.4rem; overflow-x:auto; margin:1rem 0 } nav button { background:none; color:var(--dim); border:1px solid var(--line); border-radius:8px; padding:.45rem .9rem; cursor:pointer; white-space:nowrap } nav button.on { color:var(--bg); background:var(--cy); border-color:var(--cy); font-weight:700 }
-.banner { border:1px solid var(--rd); padding:.6rem; border-radius:8px }
+.tabs { display:flex; gap:.25rem; overflow-x:auto; margin:1rem 0; padding:.25rem; width:fit-content; max-width:100%; background:var(--card); border:1px solid var(--line); border-radius:10px }
+.tabs button { background:none; border:0; color:var(--dim); border-radius:7px; padding:.45rem .95rem; cursor:pointer; white-space:nowrap; font-weight:500; transition:color .15s, background .15s }
+.tabs button:hover { color:var(--tx) } .tabs button.on { background:var(--card2); color:var(--tx); box-shadow:inset 0 0 0 1px var(--line) }
+.banner { margin:0 0 1rem; padding:.7rem 1rem; border:1px solid rgba(248,113,113,.4); background:rgba(248,113,113,.08); border-radius:10px; color:var(--rd); font-size:.9rem }
+.banner code { font-family:var(--mono); font-size:.85em; color:var(--tx); word-break:break-all }
 .chat, .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:1rem } .chat { display:flex; flex-direction:column; gap:.7rem; height:calc(100vh - 170px); min-height:480px }
 .bar { display:flex; flex-wrap:wrap; gap:.8rem; align-items:center } .chip { font-size:.8rem; font-weight:700; color:var(--am) } .chip.listen { color:var(--gr) } .chip.tx { color:var(--mg) } .chip.nomic { color:var(--rd) }
 .meter { width:80px; height:8px; background:var(--line); border-radius:4px; overflow:hidden } .meter i { display:block; height:100%; background:var(--cy) }

@@ -9,7 +9,8 @@ export interface Msg { id: string; mid: string; dir: "out" | "in"; text: string;
 export type Ev = "sent" | "acked" | "retry" | "recv";
 const PRESETS = ["OK", "Yes", "No", "Help", "Where?", "On my way"];
 const ACK_WAIT = 30000;
-const TICK: Record<Msg["status"], string> = { sending: "⏳", sent: "✓", delivered: "✓✓", failed: "✗ failed", receiving: "…", received: "" };
+const TICK: Record<Msg["status"], string> = { sending: "Sending…", sent: "Awaiting ACK", delivered: "✓✓ Delivered", failed: "✗ Failed", receiving: "Receiving…", received: "" };
+const meta = (m: Msg) => [TICK[m.status], m.total > 1 && m.done < m.total ? `${m.done}/${m.total} chunks` : ""].filter(Boolean).join(" · ");
 
 export default function Chat({ cfg, onEvent }: { cfg: Cfg; onEvent: (e: Ev, snr?: number) => void }) {
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -97,11 +98,13 @@ export default function Chat({ cfg, onEvent }: { cfg: Cfg; onEvent: (e: Ev, snr?
         <span className="stat"><span className="dim">Last SNR</span><b>{snr === null ? "–" : `${snr.toFixed(0)} dB`}</b></span>
       </div>
       <div className="msgs">
-        {msgs.length === 0 && <p className="dim center">No messages yet. Open SilentAir on a second laptop with the same room code and band, then say hi. Each frame takes ~8-16 s of airtime.</p>}
+        {msgs.length === 0 && <div className="empty"><b>No messages yet</b>
+          <p className="dim">Open SilentAir on a second laptop with the same room code and band, then say hi. Each frame takes about 8–16 s of airtime.</p></div>}
         {msgs.map((m) => (
-          <div key={m.id} className={`bub ${m.dir}`}>
+          <div key={m.id} className={`bub ${m.dir} ${m.status}`}>
             <div>{m.text}</div>
-            <small>{m.dir === "out" ? `${TICK[m.status]} ${m.total > 1 ? `${m.done}/${m.total} chunks` : ""}` : m.status === "receiving" ? `${m.done}/${m.total} chunks received` : ""} · {new Date(m.t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</small>
+            {m.total > 1 && m.done < m.total && m.status !== "failed" && <span className="prog"><i style={{ width: `${(m.done / m.total) * 100}%` }} /></span>}
+            <small>{new Date(m.t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}{meta(m) && ` · ${meta(m)}`}</small>
           </div>))}
         <div ref={end} />
       </div>

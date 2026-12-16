@@ -82,7 +82,7 @@ export default function AppShell() {
   useEffect(() => { try { setCfg({ ...defaultCfg, ...JSON.parse(localStorage.getItem("silentair.cfg") ?? "{}") }); } catch {} setReady(true);
     health().then((x) => { setH(x); setUp(true); }).catch(() => setUp(false)); }, []);
   useEffect(() => { if (ready) localStorage.setItem("silentair.cfg", JSON.stringify(cfg)); }, [cfg, ready]);
-  const onEvent = (e: Ev, snr?: number) => setStats((s) => ({ ...s, [e === "sent" ? "sent" : e === "acked" ? "acked" : e]: s[e === "sent" ? "sent" : e === "acked" ? "acked" : e] + 1, snr: snr !== undefined ? [...s.snr, snr] : s.snr }));
+  const onEvent = (e: Ev, snr?: number) => setStats((s) => ({ ...s, [e]: s[e] + 1, snr: snr === undefined ? s.snr : [...s.snr, snr] }));
   if (!ready) return null;
   return (
     <div className="shell">

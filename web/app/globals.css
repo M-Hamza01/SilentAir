@@ -76,3 +76,11 @@ th { color:var(--dim); font-weight:500; font-size:.75rem; text-transform:upperca
 .tile { display:flex; flex-direction:column; gap:.2rem; padding:.85rem 1rem; background:var(--card2); border:1px solid var(--line); border-radius:10px } .tile b { font-size:1.5rem; font-variant-numeric:tabular-nums }
 code { font-family:var(--mono); font-size:.85em; background:var(--card2); padding:.1rem .35rem; border-radius:4px }
 .rec { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.75rem; padding:.75rem 1rem; border:1px solid rgba(34,211,238,.3); background:rgba(34,211,238,.06); border-radius:10px }
+
+/* ---------- small screens & motion ---------- */
+@media (max-width:640px) {
+  .shell { padding:.75rem .75rem 1.5rem } .chat, .card { padding:1rem }
+  .chat { height:calc(100dvh - 230px); min-height:440px } .bub { max-width:88% }
+  .brand p { display:none } .tabs { width:100% }
+}
+@media (prefers-reduced-motion:reduce) { *, *::before, *::after { animation:none !important; transition:none !important } }

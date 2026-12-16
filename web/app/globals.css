@@ -58,4 +58,11 @@ button, input, select { font:inherit; color:inherit }
 .composer input, label input:not([type=range]), select { flex:1; min-width:0; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:.6rem .75rem; transition:border-color .15s }
 .composer input:hover, label input:hover, select:hover { border-color:#334155 } .composer input:focus, label input:focus, select:focus { border-color:var(--cy) }
 label { display:flex; flex-direction:column; gap:.3rem; margin:.8rem 0; font-size:.9rem } label input[type=range] { width:100% }
-table { border-collapse:collapse; width:100%; margin:.6rem 0 } th, td { border-bottom:1px solid var(--line); padding:.4rem; text-align:left }
+/* ---------- panels ---------- */
+.head { display:flex; flex-wrap:wrap; gap:1rem; align-items:flex-start; justify-content:space-between; margin-bottom:.5rem } .head > div { flex:1; min-width:240px }
+.note { padding:.6rem .85rem; background:var(--card2); border-radius:8px; font-size:.9rem }
+.tag { display:inline-block; font-size:.75rem; font-weight:600; padding:.1rem .55rem; border-radius:99px; background:var(--card2); color:var(--dim) }
+.tag.ok { color:var(--gr); background:rgba(74,222,128,.1) } .tag.bad { color:var(--rd); background:rgba(248,113,113,.1) }
+table { border-collapse:collapse; width:100%; margin:.75rem 0; font-size:.9rem; font-variant-numeric:tabular-nums }
+th { color:var(--dim); font-weight:500; font-size:.75rem; text-transform:uppercase; letter-spacing:.05em } th, td { border-bottom:1px solid var(--line); padding:.55rem .5rem; text-align:left } tbody tr:last-child td { border-bottom:0 }
+.rec { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:.75rem; padding:.75rem 1rem; border:1px solid rgba(34,211,238,.3); background:rgba(34,211,238,.06); border-radius:10px }

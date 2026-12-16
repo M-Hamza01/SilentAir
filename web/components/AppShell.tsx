@@ -10,7 +10,7 @@ const FRAME_BYTES = 5 + DATA_BYTES; // header + data, see lib/proto.ts
 const TABS = ["Chat", "Sound check", "Results", "Settings", "How it works"] as const;
 type Stats = { sent: number; acked: number; retry: number; recv: number; snr: number[] };
 
-function SoundCheck({ cfg, setCfg }: { cfg: Cfg; setCfg: (c: Cfg) => void }) {
+function SoundCheck({ cfg, setCfg, h }: { cfg: Cfg; setCfg: (c: Cfg) => void; h: Health | null }) {
   const [rows, setRows] = useState<{ band: Band; ok: boolean; snr: number }[]>([]);
   const [noise, setNoise] = useState<number | null>(null), [busy, setBusy] = useState(false), [msg, setMsg] = useState("");
   async function run() {
@@ -22,22 +22,24 @@ function SoundCheck({ cfg, setCfg }: { cfg: Cfg; setCfg: (c: Cfg) => void }) {
         await play(await encode("NUST-EE353", c, 1)); await sleep(700);
         const d = await decode(rx.snapshot(), c); out.push({ band, ok: d.ok, snr: d.snr_db[0] ?? 0 }); setRows([...out]);
       }
-      setMsg("Done.");
+      setMsg("Sound check complete.");
     } catch (e) { setMsg("Failed: " + String(e)); } finally { rx.stop(); setBusy(false); }
   }
   const best = [...rows].filter((r) => r.ok).sort((a, b) => b.snr - a.snr)[0];
   return (
     <div className="card">
-      <h2>Sound check</h2>
-      <p className="dim">Plays a test frame on each band through your own speaker and mic, then recommends the better one. Set the volume to about 60% first.</p>
-      <button className="btn" disabled={busy} onClick={run}>{busy ? "Running…" : "Run sound check"}</button>
-      <p>{msg}</p>
-      {noise !== null && <p>Noise floor (RMS): <b>{noise.toFixed(4)}</b> {noise > 0.02 ? "· noisy room, expect failures" : "· quiet enough"}</p>}
-      {rows.length > 0 && <table><thead><tr><th>Band</th><th>Decoded</th><th>SNR</th></tr></thead><tbody>
-        {rows.map((r) => <tr key={r.band}><td>{r.band}</td><td>{r.ok ? "✓" : "✗"}</td><td>{r.ok ? `${r.snr.toFixed(1)} dB` : "–"}</td></tr>)}</tbody></table>}
+      <div className="head">
+        <div><h2>Sound check</h2><p className="dim">Plays a test frame on each band through this laptop's own speaker and mic, then recommends the better band. Set the volume to about 60% first.</p></div>
+        <button className="btn" disabled={busy} onClick={run}>{busy ? "Running…" : "Run sound check"}</button>
+      </div>
+      {msg && <p className="note" role="status">{msg}</p>}
+      {noise !== null && <p>Noise floor (RMS) <b>{noise.toFixed(4)}</b> <span className={`tag ${noise > 0.02 ? "bad" : "ok"}`}>{noise > 0.02 ? "Noisy room, expect failures" : "Quiet enough"}</span></p>}
+      {rows.length > 0 && <table><thead><tr><th>Band</th><th>Range</th><th>Decoded</th><th>SNR</th></tr></thead><tbody>
+        {rows.map((r) => <tr key={r.band}><td>{r.band}</td><td>{kHz(h, r.band)}</td><td><span className={`tag ${r.ok ? "ok" : "bad"}`}>{r.ok ? "Yes" : "No"}</span></td><td>{r.ok ? `${r.snr.toFixed(1)} dB` : "–"}</td></tr>)}</tbody></table>}
       {!busy && rows.length === 2 && (best
-        ? <p>Recommended: <b>{best.band}</b> <button className="btn" onClick={() => setCfg({ ...cfg, band: best.band })}>Use {best.band}</button></p>
-        : <p className="err">Neither band decoded. Raise the volume, move closer, or reduce noise.</p>)}
+        ? <div className="rec"><span>Recommended band: <b>{best.band}</b>{cfg.band === best.band && " (already selected)"}</span>
+            {cfg.band !== best.band && <button className="btn" onClick={() => setCfg({ ...cfg, band: best.band })}>Use {best.band}</button>}</div>
+        : <p className="banner">Neither band decoded. Raise the volume, move closer, or reduce background noise.</p>)}
     </div>
   );
 }
@@ -104,7 +106,7 @@ export default function AppShell() {
       {h && h.payload_len !== FRAME_BYTES && <p className="banner">Version mismatch: the backend carries {h.payload_len}-byte payloads but this app sends {FRAME_BYTES}-byte frames.</p>}
       <main>
         <div hidden={tab !== "Chat"}><Chat cfg={cfg} onEvent={onEvent} /></div>
-        {tab === "Sound check" && <SoundCheck cfg={cfg} setCfg={setCfg} />}
+        {tab === "Sound check" && <SoundCheck cfg={cfg} setCfg={setCfg} h={h} />}
         {tab === "Results" && <Results s={stats} />}
         {tab === "Settings" && <Settings cfg={cfg} setCfg={setCfg} h={h} />}
         {tab === "How it works" && <Intro embedded onDone={() => setTab("Chat")} />}

@@ -76,7 +76,7 @@ export default function Chat({ cfg, onEvent }: { cfg: Cfg; onEvent: (e: Ev, snr?
       for (let a = 0; a < 3 && !ok; a++) {
         if (a) onEvent("retry");
         set({ status: "sending" });
-        try { await transmit(dataFrame(room, mid, i, parts.length, parts[i])); } catch { set({ status: "failed" }); setErr("Backend offline? Is the server running?"); return; }
+        try { await transmit(dataFrame(room, mid, i, parts.length, parts[i])); } catch (e) { set({ status: "failed" }); setErr(e instanceof TypeError ? "Can't reach the server. Is the backend running?" : String((e as Error).message)); return; }
         onEvent("sent"); set({ status: "sent" });
         ok = await new Promise<boolean>((res) => { const k = mid + i; waiters.current.set(k, res);
           setTimeout(() => { if (waiters.current.get(k) === res) { waiters.current.delete(k); res(false); } }, ACK_WAIT); });

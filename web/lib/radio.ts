@@ -19,17 +19,22 @@ export function audio() {
 /** Analyser for the live spectrogram: speaker while playing, mic otherwise. */
 export const activeAnalyser = () => (ctx ? (playing ? anPlay : anMic) : null);
 
+/** Throws with the backend's `detail` message so the UI can show why a request failed. */
+async function check(r: Response) {
+  if (r.ok) return r;
+  const d = await r.json().catch(() => null);
+  throw new Error(d?.detail ?? (r.status >= 500 ? "Backend unavailable. Is the server running?" : `Request failed (${r.status})`));
+}
+
 export async function encode(text: string, c: Cfg, rep = c.rep): Promise<Float32Array> {
   const r = await fetch("/api/encode", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text, band: c.band, rep, amp: c.amp }) });
-  if (!r.ok) throw new Error("encode failed");
-  return new Float32Array(await r.arrayBuffer());
+  return new Float32Array(await (await check(r)).arrayBuffer());
 }
 export async function decode(x: Float32Array, c: Cfg): Promise<Dec> {
   const r = await fetch(`/api/decode?band=${c.band}&rep=${c.rep}`, { method: "POST",
     headers: { "Content-Type": "application/octet-stream" }, body: new Blob([x as BlobPart]) });
-  if (!r.ok) throw new Error("decode failed");
-  return r.json();
+  return (await check(r)).json();
 }
 export function play(x: Float32Array): Promise<void> {
   const { ctx, anPlay } = audio();

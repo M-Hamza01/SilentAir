@@ -92,9 +92,9 @@ export default function Chat({ cfg, onEvent }: { cfg: Cfg; onEvent: (e: Ev, snr?
   return (
     <div className="chat">
       <div className="bar">
-        <span className={`chip ${phase}`}>● {label}</span>
-        <span className="meter"><i style={{ width: `${Math.min(100, level * 900)}%` }} /></span>
-        <span className="dim">SNR {snr === null ? "–" : `${snr.toFixed(0)} dB`} · {cfg.band} · room {cfg.room || "open"}</span>
+        <span className={`status ${phase}`} role="status"><i />{label}</span>
+        <span className="stat"><span className="dim">Mic</span><span className="meter" role="meter" aria-label="Microphone level" aria-valuenow={Math.round(Math.min(100, level * 900))}><i style={{ width: `${Math.min(100, level * 900)}%` }} /></span></span>
+        <span className="stat"><span className="dim">Last SNR</span><b>{snr === null ? "–" : `${snr.toFixed(0)} dB`}</b></span>
       </div>
       <div className="msgs">
         {msgs.length === 0 && <p className="dim center">No messages yet. Open SilentAir on a second laptop with the same room code and band, then say hi. Each frame takes ~8-16 s of airtime.</p>}

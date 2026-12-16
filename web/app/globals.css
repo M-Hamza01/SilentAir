@@ -37,8 +37,13 @@ button, input, select { font:inherit; color:inherit }
 .banner { margin:0 0 1rem; padding:.7rem 1rem; border:1px solid rgba(248,113,113,.4); background:rgba(248,113,113,.08); border-radius:10px; color:var(--rd); font-size:.9rem }
 .banner code { font-family:var(--mono); font-size:.85em; color:var(--tx); word-break:break-all }
 .chat, .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:1rem } .chat { display:flex; flex-direction:column; gap:.7rem; height:calc(100vh - 170px); min-height:480px }
-.bar { display:flex; flex-wrap:wrap; gap:.8rem; align-items:center } .chip { font-size:.8rem; font-weight:700; color:var(--am) } .chip.listen { color:var(--gr) } .chip.tx { color:var(--mg) } .chip.nomic { color:var(--rd) }
-.meter { width:80px; height:8px; background:var(--line); border-radius:4px; overflow:hidden } .meter i { display:block; height:100%; background:var(--cy) }
+/* ---------- chat ---------- */
+.bar { display:flex; flex-wrap:wrap; gap:1.25rem; align-items:center; padding-bottom:.75rem; border-bottom:1px solid var(--line) }
+.status { display:inline-flex; align-items:center; gap:.5rem; font-size:.85rem; font-weight:600; color:var(--am) } .status i { width:8px; height:8px; border-radius:50%; background:currentColor }
+.status.listen { color:var(--gr) } .status.listen i { animation:pulse 1.6s infinite } .status.tx { color:var(--mg) } .status.tx i { animation:pulse .7s infinite } .status.nomic { color:var(--rd) }
+@keyframes pulse { 50% { opacity:.25 } }
+.stat { display:inline-flex; align-items:center; gap:.5rem; font-size:.85rem; font-variant-numeric:tabular-nums }
+.meter { width:96px; height:6px; background:var(--line); border-radius:3px; overflow:hidden } .meter i { display:block; height:100%; background:linear-gradient(90deg,var(--gr),var(--cy)); transition:width .2s }
 .msgs { flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:.5rem } .bub { max-width:75%; padding:.5rem .8rem; border-radius:12px; background:var(--line); word-break:break-word }
 .bub.out { align-self:flex-end; background:#0e4a5a } .bub.in { align-self:flex-start } .bub small { color:var(--dim); font-size:.72rem }
 .spec { width:100%; height:90px; border-radius:8px; border:1px solid var(--line) } .presets { display:flex; gap:.4rem; flex-wrap:wrap }

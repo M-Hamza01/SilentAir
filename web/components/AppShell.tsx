@@ -45,16 +45,17 @@ function SoundCheck({ cfg, setCfg, h }: { cfg: Cfg; setCfg: (c: Cfg) => void; h:
 }
 
 function Results({ s }: { s: Stats }) {
-  const avg = s.snr.length ? (s.snr.reduce((a, b) => a + b, 0) / s.snr.length).toFixed(1) : "–";
+  const avg = s.snr.length ? `${(s.snr.reduce((a, b) => a + b, 0) / s.snr.length).toFixed(1)} dB` : "–";
+  const tiles: [string, string | number][] = [["Frames sent", s.sent], ["ACKed", s.acked], ["Retries", s.retry], ["Frames received", s.recv], ["Avg SNR", avg]];
   return (
     <div className="card">
-      <h2>Results</h2>
-      <p className="dim">Repo benchmark (simulated hard channel, 5 frames each):</p>
+      <h2>This session</h2>
+      <div className="tiles">{tiles.map(([k, v]) => <div key={k} className="tile"><span className="dim">{k}</span><b>{v}</b></div>)}</div>
+      <h3>Benchmark</h3>
+      <p className="dim">Simulated hard channel, 5 frames per band. Reproduce with <code>python milestone_results.py</code>.</p>
       <table><thead><tr><th>Band</th><th>Modem</th><th>Delivered</th><th>TX time</th></tr></thead><tbody>
         <tr><td>high</td><td>Binary FSK</td><td>1/5</td><td>2.7 s</td></tr><tr><td>high</td><td>4-CSK</td><td>1/5</td><td>8.2 s</td></tr>
-        <tr><td>ultra</td><td>Binary FSK</td><td>1/5</td><td>2.7 s</td></tr><tr><td>ultra</td><td>4-CSK</td><td><b>3/5</b></td><td>8.2 s</td></tr></tbody></table>
-      <h3>This session</h3>
-      <p>Frames sent <b>{s.sent}</b> · ACKed <b>{s.acked}</b> · retries <b>{s.retry}</b> · frames received <b>{s.recv}</b> · avg SNR <b>{avg}{avg !== "–" && " dB"}</b></p>
+        <tr><td>ultra</td><td>Binary FSK</td><td>1/5</td><td>2.7 s</td></tr><tr><td>ultra</td><td>4-CSK</td><td><span className="tag ok">3/5</span></td><td>8.2 s</td></tr></tbody></table>
     </div>
   );
 }

@@ -57,7 +57,10 @@ button, input, select { font:inherit; color:inherit }
 .composer { display:flex; gap:.6rem; align-items:center } .count { font-size:.8rem; font-variant-numeric:tabular-nums; min-width:5ch; text-align:right }
 .composer input, label input:not([type=range]), select { flex:1; min-width:0; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:.6rem .75rem; transition:border-color .15s }
 .composer input:hover, label input:hover, select:hover { border-color:#334155 } .composer input:focus, label input:focus, select:focus { border-color:var(--cy) }
-label { display:flex; flex-direction:column; gap:.3rem; margin:.8rem 0; font-size:.9rem } label input[type=range] { width:100% }
+.form { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:0 1.5rem }
+label { display:flex; flex-direction:column; gap:.35rem; margin:.9rem 0; font-size:.9rem; font-weight:500 } label small { font-weight:400; font-size:.8rem }
+.lbl { display:flex; justify-content:space-between } .lbl b { color:var(--cy); font-variant-numeric:tabular-nums } label input[type=range] { width:100%; accent-color:var(--cy) }
+.zone { display:flex; flex-wrap:wrap; gap:1rem; align-items:center; justify-content:space-between; margin-top:1rem; padding-top:1rem; border-top:1px solid var(--line) }
 /* ---------- panels ---------- */
 .head { display:flex; flex-wrap:wrap; gap:1rem; align-items:flex-start; justify-content:space-between; margin-bottom:.5rem } .head > div { flex:1; min-width:240px }
 .note { padding:.6rem .85rem; background:var(--card2); border-radius:8px; font-size:.9rem }

@@ -66,14 +66,25 @@ function Settings({ cfg, setCfg, h }: { cfg: Cfg; setCfg: (c: Cfg) => void; h: H
   return (
     <div className="card">
       <h2>Settings</h2>
-      <label>Band<select value={cfg.band} onChange={(e) => setCfg({ ...cfg, band: e.target.value as Band })}>
-        {(["ultra", "high"] as Band[]).map((b) => <option key={b} value={b}>{b} · {kHz(h, b)}</option>)}</select></label>
-      <label>Repeat ({cfg.rep}×, more is more robust but slower)<input type="range" min={1} max={3} value={cfg.rep} onChange={(e) => setCfg({ ...cfg, rep: +e.target.value })} /></label>
-      <label>Volume / amplitude ({cfg.amp.toFixed(2)})<input type="range" min={0.2} max={0.95} step={0.05} value={cfg.amp} onChange={(e) => setCfg({ ...cfg, amp: +e.target.value })} /></label>
-      <label>Pairing room code (same on both laptops; frames from other rooms are ignored)<input value={cfg.room} maxLength={16} onChange={(e) => setCfg({ ...cfg, room: e.target.value })} /></label>
-      <label>Microphone<select value={cfg.mic} onChange={(e) => setCfg({ ...cfg, mic: e.target.value })}>
-        <option value="">Default</option>{mics.map((m) => <option key={m.deviceId} value={m.deviceId}>{m.label || "Microphone"}</option>)}</select></label>
-      <button className="btn danger" onClick={() => { localStorage.removeItem("silentair.history"); location.reload(); }}>Clear chat history</button>
+      <p className="dim">Both laptops must use the same band, repeat count and room code.</p>
+      <div className="form">
+        <label><span className="lbl">Band</span><select value={cfg.band} onChange={(e) => setCfg({ ...cfg, band: e.target.value as Band })}>
+          {(["ultra", "high"] as Band[]).map((b) => <option key={b} value={b}>{b} · {kHz(h, b)}</option>)}</select>
+          <small className="dim">{h?.bands[cfg.band].name}</small></label>
+        <label><span className="lbl">Room code</span><input value={cfg.room} maxLength={16} placeholder="open" onChange={(e) => setCfg({ ...cfg, room: e.target.value })} />
+          <small className="dim">Frames from other rooms are ignored.</small></label>
+        <label><span className="lbl">Repeat <b>{cfg.rep}×</b></span><input type="range" min={1} max={3} value={cfg.rep} onChange={(e) => setCfg({ ...cfg, rep: +e.target.value })} />
+          <small className="dim">More copies are more robust but take longer to send.</small></label>
+        <label><span className="lbl">Amplitude <b>{cfg.amp.toFixed(2)}</b></span><input type="range" min={0.2} max={0.95} step={0.05} value={cfg.amp} onChange={(e) => setCfg({ ...cfg, amp: +e.target.value })} />
+          <small className="dim">Lower it if the speaker distorts.</small></label>
+        <label><span className="lbl">Microphone</span><select value={cfg.mic} onChange={(e) => setCfg({ ...cfg, mic: e.target.value })}>
+          <option value="">System default</option>{mics.map((m) => <option key={m.deviceId} value={m.deviceId}>{m.label || "Microphone"}</option>)}</select>
+          <small className="dim">The built-in microphone usually works best.</small></label>
+      </div>
+      <div className="zone">
+        <span><b>Chat history</b><br /><small className="dim">Stored in this browser only.</small></span>
+        <button className="btn danger" onClick={() => { if (confirm("Delete all messages on this device?")) { localStorage.removeItem("silentair.history"); location.reload(); } }}>Clear history</button>
+      </div>
     </div>
   );
 }

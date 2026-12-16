@@ -89,7 +89,7 @@ export default function Chat({ cfg, onEvent }: { cfg: Cfg; onEvent: (e: Ev, snr?
   }
 
   const label = { starting: "Starting mic…", listen: "Listening", tx: "Transmitting", nomic: "Mic unavailable (send only)" }[phase];
-  const bytes = new TextEncoder().encode(draft).length;
+  const bytes = new TextEncoder().encode(draft).length, max = MAX_CHUNKS * DATA_BYTES;
   return (
     <div className="chat">
       <div className="bar">
@@ -109,13 +109,13 @@ export default function Chat({ cfg, onEvent }: { cfg: Cfg; onEvent: (e: Ev, snr?
         <div ref={end} />
       </div>
       <Spectrogram />
-      <div className="presets">{PRESETS.map((p) => <button key={p} className="chipbtn" onClick={() => send(p)}>{p}</button>)}</div>
-      {err && <p className="err">{err}</p>}
-      <div className="composer">
-        <input value={draft} placeholder="Type a message…" onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && send(draft)} />
-        <span className="dim">{bytes}/{MAX_CHUNKS * DATA_BYTES}</span>
-        <button className="btn" onClick={() => send(draft)}>Send</button>
-      </div>
+      <div className="presets" aria-label="Quick replies">{PRESETS.map((p) => <button key={p} className="chipbtn" onClick={() => send(p)}>{p}</button>)}</div>
+      {err && <p className="err" role="alert">{err}</p>}
+      <form className="composer" onSubmit={(e) => { e.preventDefault(); void send(draft); }}>
+        <input value={draft} aria-label="Message" placeholder="Type a message…" onChange={(e) => setDraft(e.target.value)} />
+        <span className={`count ${bytes > max ? "err" : "dim"}`} title="UTF-8 bytes used">{bytes}/{max}</span>
+        <button className="btn" disabled={!draft.trim() || bytes > max}>Send</button>
+      </form>
     </div>
   );
 }

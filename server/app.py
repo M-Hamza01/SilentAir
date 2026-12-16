@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import silentair as sa  # noqa: E402
 
 app = FastAPI(title="SilentAir API")
-MAX_SECONDS = 40
+MIN_SECONDS, MAX_SECONDS = 1, 40
 
 
 @app.get("/api/health")
@@ -43,8 +43,10 @@ async def encode(req: Request):
 @app.post("/api/decode")
 async def decode(req: Request, band: str = "ultra", rep: int = 2):
     raw = await req.body()
-    if band not in sa.BANDS or len(raw) < 4 * sa.FS or len(raw) > 4 * sa.FS * MAX_SECONDS:
-        raise HTTPException(400, "bad input")
+    if band not in sa.BANDS:
+        raise HTTPException(400, f"unknown band '{band}'")
+    if not 4 * sa.FS * MIN_SECONDS <= len(raw) <= 4 * sa.FS * MAX_SECONDS:
+        raise HTTPException(400, f"recording must be {MIN_SECONDS}-{MAX_SECONDS} s of float32 mono at {sa.FS} Hz")
     x = np.frombuffer(raw[: len(raw) // 4 * 4], dtype="<f4").astype(np.float64)
     r = await run_in_threadpool(sa.decode_rx, x, band, expected_rep=max(1, min(rep, 3)), verbose=False)
     ok = bool(r["ok_combined"])

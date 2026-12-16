@@ -26,6 +26,10 @@ async function check(r: Response) {
   throw new Error(d?.detail ?? (r.status >= 500 ? "Backend unavailable. Is the server running?" : `Request failed (${r.status})`));
 }
 
+export interface Health { payload_len: number; max_seconds: number; bands: Record<Band, { name: string; f_low: number; f_high: number }> }
+export const health = async (): Promise<Health> => (await check(await fetch("/api/health"))).json();
+export const kHz = (h: Health | null, b: Band) => (h ? `${h.bands[b].f_low / 1000}–${h.bands[b].f_high / 1000} kHz` : "");
+
 export async function encode(text: string, c: Cfg, rep = c.rep): Promise<Float32Array> {
   const r = await fetch("/api/encode", { method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text, band: c.band, rep, amp: c.amp }) });

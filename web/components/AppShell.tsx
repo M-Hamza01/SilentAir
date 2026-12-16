@@ -2,7 +2,10 @@
 import { useEffect, useState } from "react";
 import Chat, { Ev } from "./Chat";
 import Intro from "./Intro";
-import { Band, Cfg, Rx, decode, defaultCfg, encode, play, sleep } from "@/lib/radio";
+import { Band, Cfg, Health, Rx, decode, defaultCfg, encode, health, kHz, play, sleep } from "@/lib/radio";
+import { DATA_BYTES } from "@/lib/proto";
+
+const FRAME_BYTES = 5 + DATA_BYTES; // header + data, see lib/proto.ts
 
 const TABS = ["Chat", "Sound check", "Results", "Settings", "How it works"] as const;
 type Stats = { sent: number; acked: number; retry: number; recv: number; snr: number[] };
@@ -54,14 +57,14 @@ function Results({ s }: { s: Stats }) {
   );
 }
 
-function Settings({ cfg, setCfg }: { cfg: Cfg; setCfg: (c: Cfg) => void }) {
+function Settings({ cfg, setCfg, h }: { cfg: Cfg; setCfg: (c: Cfg) => void; h: Health | null }) {
   const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
   useEffect(() => { navigator.mediaDevices?.enumerateDevices().then((d) => setMics(d.filter((x) => x.kind === "audioinput"))).catch(() => {}); }, []);
   return (
     <div className="card">
       <h2>Settings</h2>
       <label>Band<select value={cfg.band} onChange={(e) => setCfg({ ...cfg, band: e.target.value as Band })}>
-        <option value="ultra">ultra · 16.4-19.2 kHz</option><option value="high">high · 13.5-16.2 kHz</option></select></label>
+        {(["ultra", "high"] as Band[]).map((b) => <option key={b} value={b}>{b} · {kHz(h, b)}</option>)}</select></label>
       <label>Repeat ({cfg.rep}×, more is more robust but slower)<input type="range" min={1} max={3} value={cfg.rep} onChange={(e) => setCfg({ ...cfg, rep: +e.target.value })} /></label>
       <label>Volume / amplitude ({cfg.amp.toFixed(2)})<input type="range" min={0.2} max={0.95} step={0.05} value={cfg.amp} onChange={(e) => setCfg({ ...cfg, amp: +e.target.value })} /></label>
       <label>Pairing room code (same on both laptops; frames from other rooms are ignored)<input value={cfg.room} maxLength={16} onChange={(e) => setCfg({ ...cfg, room: e.target.value })} /></label>
@@ -74,10 +77,10 @@ function Settings({ cfg, setCfg }: { cfg: Cfg; setCfg: (c: Cfg) => void }) {
 
 export default function AppShell() {
   const [tab, setTab] = useState<(typeof TABS)[number]>("Chat");
-  const [cfg, setCfg] = useState<Cfg>(defaultCfg), [up, setUp] = useState<boolean | null>(null), [ready, setReady] = useState(false);
+  const [cfg, setCfg] = useState<Cfg>(defaultCfg), [h, setH] = useState<Health | null>(null), [up, setUp] = useState<boolean | null>(null), [ready, setReady] = useState(false);
   const [stats, setStats] = useState<Stats>({ sent: 0, acked: 0, retry: 0, recv: 0, snr: [] });
   useEffect(() => { try { setCfg({ ...defaultCfg, ...JSON.parse(localStorage.getItem("silentair.cfg") ?? "{}") }); } catch {} setReady(true);
-    fetch("/api/health").then((r) => setUp(r.ok)).catch(() => setUp(false)); }, []);
+    health().then((x) => { setH(x); setUp(true); }).catch(() => setUp(false)); }, []);
   useEffect(() => { if (ready) localStorage.setItem("silentair.cfg", JSON.stringify(cfg)); }, [cfg, ready]);
   const onEvent = (e: Ev, snr?: number) => setStats((s) => ({ ...s, [e === "sent" ? "sent" : e === "acked" ? "acked" : e]: s[e === "sent" ? "sent" : e === "acked" ? "acked" : e] + 1, snr: snr !== undefined ? [...s.snr, snr] : s.snr }));
   if (!ready) return null;
@@ -86,11 +89,12 @@ export default function AppShell() {
       <header><h1 className="logo">Silent<span>Air</span></h1><span className="badge">🔇 Air-gapped: sound only, no Wi-Fi or Bluetooth link</span></header>
       <nav>{TABS.map((t) => <button key={t} className={t === tab ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}</nav>
       {up === false && <p className="err banner">Backend offline. Start it with: python -m uvicorn server.app:app --port 8000</p>}
+      {h && h.payload_len !== FRAME_BYTES && <p className="err banner">Version mismatch: the backend carries {h.payload_len}-byte payloads but this app sends {FRAME_BYTES}-byte frames.</p>}
       <main>
         <div hidden={tab !== "Chat"}><Chat cfg={cfg} onEvent={onEvent} /></div>
         {tab === "Sound check" && <SoundCheck cfg={cfg} setCfg={setCfg} />}
         {tab === "Results" && <Results s={stats} />}
-        {tab === "Settings" && <Settings cfg={cfg} setCfg={setCfg} />}
+        {tab === "Settings" && <Settings cfg={cfg} setCfg={setCfg} h={h} />}
         {tab === "How it works" && <Intro embedded onDone={() => setTab("Chat")} />}
       </main>
     </div>

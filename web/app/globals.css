@@ -24,8 +24,13 @@ button, input, select { font:inherit; color:inherit }
 .intro { min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:.8rem; padding:1rem; position:relative }
 .intro.embedded { min-height:0 } .intro canvas { width:min(100%, 960px); aspect-ratio:16/9; border:1px solid var(--line); border-radius:12px }
 .introbar { position:absolute; top:0; left:0; right:0; height:3px } .introbar i { display:block; height:100%; background:linear-gradient(90deg,var(--cy),var(--mg)) } .cap { margin:0; font-family:ui-monospace,monospace; color:var(--cy); text-align:center }
-.shell { max-width:900px; margin:0 auto; padding:1rem } header { display:flex; flex-wrap:wrap; gap:.8rem; align-items:center; justify-content:space-between }
-.badge { font-size:.8rem; border:1px solid var(--line); padding:.3rem .7rem; border-radius:99px; color:var(--gr) }
+/* ---------- shell ---------- */
+.shell { max-width:960px; margin:0 auto; padding:1.25rem 1rem 2rem }
+.top { display:flex; flex-wrap:wrap; gap:1rem; align-items:center; justify-content:space-between; padding-bottom:1rem; border-bottom:1px solid var(--line) }
+.brand { display:flex; align-items:center; gap:.75rem } .brand h1 { font-size:1.35rem; line-height:1.1 } .brand p { margin:0; font-size:.8rem }
+.pills { display:flex; flex-wrap:wrap; gap:.5rem }
+.pill { display:inline-flex; align-items:center; gap:.45rem; font-size:.8rem; padding:.3rem .75rem; border:1px solid var(--line); border-radius:99px; background:var(--card); color:var(--dim) }
+.pill i { width:7px; height:7px; border-radius:50%; background:var(--am) } .pill.ok i { background:var(--gr); box-shadow:0 0 0 3px rgba(74,222,128,.15) } .pill.bad i { background:var(--rd) }
 nav { display:flex; gap:.4rem; overflow-x:auto; margin:1rem 0 } nav button { background:none; color:var(--dim); border:1px solid var(--line); border-radius:8px; padding:.45rem .9rem; cursor:pointer; white-space:nowrap } nav button.on { color:var(--bg); background:var(--cy); border-color:var(--cy); font-weight:700 }
 .banner { border:1px solid var(--rd); padding:.6rem; border-radius:8px }
 .chat, .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:1rem } .chat { display:flex; flex-direction:column; gap:.7rem; height:calc(100vh - 170px); min-height:480px }

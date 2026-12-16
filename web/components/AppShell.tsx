@@ -86,7 +86,17 @@ export default function AppShell() {
   if (!ready) return null;
   return (
     <div className="shell">
-      <header><h1 className="logo">Silent<span>Air</span></h1><span className="badge">🔇 Air-gapped: sound only, no Wi-Fi or Bluetooth link</span></header>
+      <header className="top">
+        <div className="brand">
+          <img src="/icon.svg" alt="" width={32} height={32} />
+          <div><h1 className="logo">Silent<span>Air</span></h1><p className="dim">Air-gapped text over sound · no Wi-Fi or Bluetooth</p></div>
+        </div>
+        <div className="pills">
+          <span className={`pill ${up === null ? "" : up ? "ok" : "bad"}`}><i />{up === null ? "Connecting…" : up ? "Backend online" : "Backend offline"}</span>
+          <span className="pill">{cfg.band}{h && ` · ${kHz(h, cfg.band)}`}</span>
+          <span className="pill">Room · {cfg.room || "open"}</span>
+        </div>
+      </header>
       <nav>{TABS.map((t) => <button key={t} className={t === tab ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}</nav>
       {up === false && <p className="err banner">Backend offline. Start it with: python -m uvicorn server.app:app --port 8000</p>}
       {h && h.payload_len !== FRAME_BYTES && <p className="err banner">Version mismatch: the backend carries {h.payload_len}-byte payloads but this app sends {FRAME_BYTES}-byte frames.</p>}

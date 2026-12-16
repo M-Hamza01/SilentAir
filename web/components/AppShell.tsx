@@ -1,0 +1,98 @@
+"use client";
+import { useEffect, useState } from "react";
+import Chat, { Ev } from "./Chat";
+import Intro from "./Intro";
+import { Band, Cfg, Rx, decode, defaultCfg, encode, play, sleep } from "@/lib/radio";
+
+const TABS = ["Chat", "Sound check", "Results", "Settings", "How it works"] as const;
+type Stats = { sent: number; acked: number; retry: number; recv: number; snr: number[] };
+
+function SoundCheck({ cfg, setCfg }: { cfg: Cfg; setCfg: (c: Cfg) => void }) {
+  const [rows, setRows] = useState<{ band: Band; ok: boolean; snr: number }[]>([]);
+  const [noise, setNoise] = useState<number | null>(null), [busy, setBusy] = useState(false), [msg, setMsg] = useState("");
+  async function run() {
+    setBusy(true); setRows([]); setMsg("Stay quiet, measuring the noise floor…"); const rx = new Rx(); const out: typeof rows = [];
+    try {
+      await rx.start(cfg); await sleep(1500); setNoise(rx.level);
+      for (const band of ["high", "ultra"] as Band[]) {
+        const c = { ...cfg, band }; rx.clear(); setMsg(`Playing test frame on the ${band} band…`);
+        await play(await encode("NUST-EE353", c, 1)); await sleep(700);
+        const d = await decode(rx.snapshot(), c); out.push({ band, ok: d.ok, snr: d.snr_db[0] ?? 0 }); setRows([...out]);
+      }
+      setMsg("Done.");
+    } catch (e) { setMsg("Failed: " + String(e)); } finally { rx.stop(); setBusy(false); }
+  }
+  const best = [...rows].filter((r) => r.ok).sort((a, b) => b.snr - a.snr)[0];
+  return (
+    <div className="card">
+      <h2>Sound check</h2>
+      <p className="dim">Plays a test frame on each band through your own speaker and mic, then recommends the better one. Set the volume to about 60% first.</p>
+      <button className="btn" disabled={busy} onClick={run}>{busy ? "Running…" : "Run sound check"}</button>
+      <p>{msg}</p>
+      {noise !== null && <p>Noise floor (RMS): <b>{noise.toFixed(4)}</b> {noise > 0.02 ? "· noisy room, expect failures" : "· quiet enough"}</p>}
+      {rows.length > 0 && <table><thead><tr><th>Band</th><th>Decoded</th><th>SNR</th></tr></thead><tbody>
+        {rows.map((r) => <tr key={r.band}><td>{r.band}</td><td>{r.ok ? "✓" : "✗"}</td><td>{r.ok ? `${r.snr.toFixed(1)} dB` : "–"}</td></tr>)}</tbody></table>}
+      {!busy && rows.length === 2 && (best
+        ? <p>Recommended: <b>{best.band}</b> <button className="btn" onClick={() => setCfg({ ...cfg, band: best.band })}>Use {best.band}</button></p>
+        : <p className="err">Neither band decoded. Raise the volume, move closer, or reduce noise.</p>)}
+    </div>
+  );
+}
+
+function Results({ s }: { s: Stats }) {
+  const avg = s.snr.length ? (s.snr.reduce((a, b) => a + b, 0) / s.snr.length).toFixed(1) : "–";
+  return (
+    <div className="card">
+      <h2>Results</h2>
+      <p className="dim">Repo benchmark (simulated hard channel, 5 frames each):</p>
+      <table><thead><tr><th>Band</th><th>Modem</th><th>Delivered</th><th>TX time</th></tr></thead><tbody>
+        <tr><td>high</td><td>Binary FSK</td><td>1/5</td><td>2.7 s</td></tr><tr><td>high</td><td>4-CSK</td><td>1/5</td><td>8.2 s</td></tr>
+        <tr><td>ultra</td><td>Binary FSK</td><td>1/5</td><td>2.7 s</td></tr><tr><td>ultra</td><td>4-CSK</td><td><b>3/5</b></td><td>8.2 s</td></tr></tbody></table>
+      <h3>This session</h3>
+      <p>Frames sent <b>{s.sent}</b> · ACKed <b>{s.acked}</b> · retries <b>{s.retry}</b> · frames received <b>{s.recv}</b> · avg SNR <b>{avg}{avg !== "–" && " dB"}</b></p>
+    </div>
+  );
+}
+
+function Settings({ cfg, setCfg }: { cfg: Cfg; setCfg: (c: Cfg) => void }) {
+  const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
+  useEffect(() => { navigator.mediaDevices?.enumerateDevices().then((d) => setMics(d.filter((x) => x.kind === "audioinput"))).catch(() => {}); }, []);
+  return (
+    <div className="card">
+      <h2>Settings</h2>
+      <label>Band<select value={cfg.band} onChange={(e) => setCfg({ ...cfg, band: e.target.value as Band })}>
+        <option value="ultra">ultra · 16.4-19.2 kHz</option><option value="high">high · 13.5-16.2 kHz</option></select></label>
+      <label>Repeat ({cfg.rep}×, more is more robust but slower)<input type="range" min={1} max={3} value={cfg.rep} onChange={(e) => setCfg({ ...cfg, rep: +e.target.value })} /></label>
+      <label>Volume / amplitude ({cfg.amp.toFixed(2)})<input type="range" min={0.2} max={0.95} step={0.05} value={cfg.amp} onChange={(e) => setCfg({ ...cfg, amp: +e.target.value })} /></label>
+      <label>Pairing room code (same on both laptops; frames from other rooms are ignored)<input value={cfg.room} maxLength={16} onChange={(e) => setCfg({ ...cfg, room: e.target.value })} /></label>
+      <label>Microphone<select value={cfg.mic} onChange={(e) => setCfg({ ...cfg, mic: e.target.value })}>
+        <option value="">Default</option>{mics.map((m) => <option key={m.deviceId} value={m.deviceId}>{m.label || "Microphone"}</option>)}</select></label>
+      <button className="btn danger" onClick={() => { localStorage.removeItem("silentair.history"); location.reload(); }}>Clear chat history</button>
+    </div>
+  );
+}
+
+export default function AppShell() {
+  const [tab, setTab] = useState<(typeof TABS)[number]>("Chat");
+  const [cfg, setCfg] = useState<Cfg>(defaultCfg), [up, setUp] = useState<boolean | null>(null), [ready, setReady] = useState(false);
+  const [stats, setStats] = useState<Stats>({ sent: 0, acked: 0, retry: 0, recv: 0, snr: [] });
+  useEffect(() => { try { setCfg({ ...defaultCfg, ...JSON.parse(localStorage.getItem("silentair.cfg") ?? "{}") }); } catch {} setReady(true);
+    fetch("/api/health").then((r) => setUp(r.ok)).catch(() => setUp(false)); }, []);
+  useEffect(() => { if (ready) localStorage.setItem("silentair.cfg", JSON.stringify(cfg)); }, [cfg, ready]);
+  const onEvent = (e: Ev, snr?: number) => setStats((s) => ({ ...s, [e === "sent" ? "sent" : e === "acked" ? "acked" : e]: s[e === "sent" ? "sent" : e === "acked" ? "acked" : e] + 1, snr: snr !== undefined ? [...s.snr, snr] : s.snr }));
+  if (!ready) return null;
+  return (
+    <div className="shell">
+      <header><h1 className="logo">Silent<span>Air</span></h1><span className="badge">🔇 Air-gapped: sound only, no Wi-Fi or Bluetooth link</span></header>
+      <nav>{TABS.map((t) => <button key={t} className={t === tab ? "on" : ""} onClick={() => setTab(t)}>{t}</button>)}</nav>
+      {up === false && <p className="err banner">Backend offline. Start it with: python -m uvicorn server.app:app --port 8000</p>}
+      <main>
+        <div hidden={tab !== "Chat"}><Chat cfg={cfg} onEvent={onEvent} /></div>
+        {tab === "Sound check" && <SoundCheck cfg={cfg} setCfg={setCfg} />}
+        {tab === "Results" && <Results s={stats} />}
+        {tab === "Settings" && <Settings cfg={cfg} setCfg={setCfg} />}
+        {tab === "How it works" && <Intro embedded onDone={() => setTab("Chat")} />}
+      </main>
+    </div>
+  );
+}

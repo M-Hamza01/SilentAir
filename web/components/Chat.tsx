@@ -1,0 +1,118 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import Spectrogram from "./Spectrogram";
+import { Cfg, Rx, encode, play, sleep } from "@/lib/radio";
+import { DATA_BYTES, MAX_CHUNKS, ackFrame, dataFrame, newId, parse, split } from "@/lib/proto";
+
+export interface Msg { id: string; mid: string; dir: "out" | "in"; text: string; done: number; total: number; t: number;
+  status: "sending" | "sent" | "delivered" | "failed" | "receiving" | "received" }
+export type Ev = "sent" | "acked" | "retry" | "recv";
+const PRESETS = ["OK", "Yes", "No", "Help", "Where?", "On my way"];
+const ACK_WAIT = 30000;
+const TICK: Record<Msg["status"], string> = { sending: "⏳", sent: "✓", delivered: "✓✓", failed: "✗ failed", receiving: "…", received: "" };
+
+export default function Chat({ cfg, onEvent }: { cfg: Cfg; onEvent: (e: Ev, snr?: number) => void }) {
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [draft, setDraft] = useState(""), [err, setErr] = useState("");
+  const [phase, setPhase] = useState<"starting" | "listen" | "tx" | "nomic">("starting");
+  const [level, setLevel] = useState(0), [snr, setSnr] = useState<number | null>(null);
+  const cfgRef = useRef(cfg), rx = useRef<Rx | null>(null), chain = useRef<Promise<unknown>>(Promise.resolve());
+  const txBusy = useRef(0), waiters = useRef(new Map<string, (v: boolean) => void>());
+  const inbox = useRef(new Map<string, { parts: (string | null)[]; id: string }>()), finished = useRef(new Map<string, number>());
+  const end = useRef<HTMLDivElement>(null), loaded = useRef(false);
+  cfgRef.current = cfg;
+
+  useEffect(() => { try { setMsgs(JSON.parse(localStorage.getItem("silentair.history") ?? "[]")); } catch {} loaded.current = true; }, []);
+  useEffect(() => { if (loaded.current) localStorage.setItem("silentair.history", JSON.stringify(msgs.slice(-200))); end.current?.scrollIntoView({ block: "end" }); }, [msgs]);
+
+  useEffect(() => { // microphone + continuous decode loop
+    const r = new Rx(); let dead = false;
+    r.start(cfg).then(() => { if (!dead) { rx.current = r; setPhase("listen"); } }).catch(() => setPhase("nomic"));
+    const meter = setInterval(() => setLevel(r.level), 250);
+    const loop = setInterval(async () => {
+      if (txBusy.current) return;
+      const d = await r.tryDecode(cfgRef.current);
+      if (!d || !d.ok || txBusy.current) return;
+      r.clear(); handle(d.text, d.snr_db);
+    }, 4000);
+    return () => { dead = true; rx.current = null; clearInterval(meter); clearInterval(loop); r.stop(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cfg.mic]);
+
+  const transmit = (frame: string, rep?: number) => {
+    const run = async () => {
+      const r = rx.current; txBusy.current++; setPhase("tx"); if (r) r.paused = true;
+      try { await play(await encode(frame, cfgRef.current, rep)); await sleep(400); }
+      finally { if (r) { r.clear(); r.paused = false; } txBusy.current--; setPhase(rx.current ? "listen" : "nomic"); }
+    };
+    const p = chain.current.then(run, run); chain.current = p.catch(() => {}); return p;
+  };
+
+  function handle(text: string, snrs: number[]) {
+    const room = cfgRef.current.room, f = parse(text, room); if (!f) return;
+    const s = snrs.length ? Math.max(...snrs) : undefined; if (s !== undefined) setSnr(s);
+    if (f.t === "A") { const k = f.mid + f.i, w = waiters.current.get(k); if (w) { waiters.current.delete(k); w(true); } return; }
+    onEvent("recv", s);
+    void transmit(ackFrame(room, f.mid, f.i), 1).catch(() => {});
+    if (Date.now() - (finished.current.get(f.mid) ?? 0) < 300000) return; // duplicate retry: re-ACKed only
+    let box = inbox.current.get(f.mid);
+    if (!box) { box = { parts: Array(f.n).fill(null), id: `in-${f.mid}-${Date.now()}` }; inbox.current.set(f.mid, box); }
+    box.parts[f.i] = f.data;
+    const got = box.parts.filter((p) => p !== null).length, full = got === f.n, b = box;
+    const m: Msg = { id: b.id, mid: f.mid, dir: "in", text: full ? b.parts.join("") : "…", done: got, total: f.n, t: Date.now(), status: full ? "received" : "receiving" };
+    setMsgs((all) => (all.some((x) => x.id === b.id) ? all.map((x) => (x.id === b.id ? { ...m, t: x.t } : x)) : [...all, m]));
+    if (full) { finished.current.set(f.mid, Date.now()); inbox.current.delete(f.mid); }
+  }
+
+  async function send(raw: string) {
+    const text = raw.trim(), parts = split(text); if (!text) return;
+    if (!parts) { setErr(`Too long (max ${MAX_CHUNKS * DATA_BYTES} bytes) or a character is over ${DATA_BYTES} bytes.`); return; }
+    setErr(""); setDraft("");
+    const mid = newId(), id = `out-${mid}-${Date.now()}`, room = cfgRef.current.room;
+    const set = (p: Partial<Msg>) => setMsgs((m) => m.map((x) => (x.id === id ? { ...x, ...p } : x)));
+    setMsgs((m) => [...m, { id, mid, dir: "out", text, status: "sending", done: 0, total: parts.length, t: Date.now() }]);
+    for (let i = 0; i < parts.length; i++) {
+      let ok = false;
+      for (let a = 0; a < 3 && !ok; a++) {
+        if (a) onEvent("retry");
+        set({ status: "sending" });
+        try { await transmit(dataFrame(room, mid, i, parts.length, parts[i])); } catch { set({ status: "failed" }); setErr("Backend offline? Is the server running?"); return; }
+        onEvent("sent"); set({ status: "sent" });
+        ok = await new Promise<boolean>((res) => { const k = mid + i; waiters.current.set(k, res);
+          setTimeout(() => { if (waiters.current.get(k) === res) { waiters.current.delete(k); res(false); } }, ACK_WAIT); });
+      }
+      if (!ok) { set({ status: "failed" }); return; }
+      onEvent("acked"); set({ done: i + 1 });
+    }
+    set({ status: "delivered" });
+  }
+
+  const label = { starting: "Starting mic…", listen: "Listening", tx: "Transmitting", nomic: "Mic unavailable (send only)" }[phase];
+  const bytes = new TextEncoder().encode(draft).length;
+  return (
+    <div className="chat">
+      <div className="bar">
+        <span className={`chip ${phase}`}>● {label}</span>
+        <span className="meter"><i style={{ width: `${Math.min(100, level * 900)}%` }} /></span>
+        <span className="dim">SNR {snr === null ? "–" : `${snr.toFixed(0)} dB`} · {cfg.band} · room {cfg.room || "open"}</span>
+      </div>
+      <div className="msgs">
+        {msgs.length === 0 && <p className="dim center">No messages yet. Open SilentAir on a second laptop with the same room code and band, then say hi. Each frame takes ~8-16 s of airtime.</p>}
+        {msgs.map((m) => (
+          <div key={m.id} className={`bub ${m.dir}`}>
+            <div>{m.text}</div>
+            <small>{m.dir === "out" ? `${TICK[m.status]} ${m.total > 1 ? `${m.done}/${m.total} chunks` : ""}` : m.status === "receiving" ? `${m.done}/${m.total} chunks received` : ""} · {new Date(m.t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</small>
+          </div>))}
+        <div ref={end} />
+      </div>
+      <Spectrogram />
+      <div className="presets">{PRESETS.map((p) => <button key={p} className="chipbtn" onClick={() => send(p)}>{p}</button>)}</div>
+      {err && <p className="err">{err}</p>}
+      <div className="composer">
+        <input value={draft} placeholder="Type a message…" onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => e.key === "Enter" && send(draft)} />
+        <span className="dim">{bytes}/{MAX_CHUNKS * DATA_BYTES}</span>
+        <button className="btn" onClick={() => send(draft)}>Send</button>
+      </div>
+    </div>
+  );
+}

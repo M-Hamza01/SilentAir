@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 
 const W = 960, H = 540, MSG = "NUST-EE353";
-const COL = { bg: "#070b14", cy: "#22d3ee", mg: "#e879f9", am: "#fbbf24", gr: "#4ade80", rd: "#f87171", dim: "#64748b", tx: "#e2e8f0" };
+const COL = { bg: "#0b0f17", cy: "#22d3ee", mg: "#e879f9", am: "#fbbf24", gr: "#4ade80", rd: "#f87171", dim: "#8b96a8", tx: "#e2e8f0" };
 const SYM = [COL.cy, COL.mg, COL.am, COL.gr];
 const DUR = [4, 4, 5, 4, 5, 3, 5];
 const CAP = [
@@ -35,7 +35,7 @@ function chirp(c: C, x: number, w: number, s: number, y0: number, y1: number, al
   c.moveTo(x, y1 - (y1 - y0) * f[0]); c.lineTo(x + w, y1 - (y1 - y0) * f[1]); c.stroke(); c.globalAlpha = 1;
 }
 function panel(c: C, x0: number, y0: number, x1: number, y1: number) {
-  c.fillStyle = "#0b1220"; c.fillRect(x0, y0, x1 - x0, y1 - y0); c.strokeStyle = "#1e293b"; c.strokeRect(x0, y0, x1 - x0, y1 - y0);
+  c.fillStyle = "#111722"; c.fillRect(x0, y0, x1 - x0, y1 - y0); c.strokeStyle = "#232c3b"; c.strokeRect(x0, y0, x1 - x0, y1 - y0);
   text(c, "19.2 kHz", x0 - 8, y0 + 12, 12, COL.dim, "right"); text(c, "16.4 kHz", x0 - 8, y1, 12, COL.dim, "right");
 }
 
@@ -64,7 +64,7 @@ function scene(c: C, k: number, p: number, time: number) {
       if (nz) { chirp(c, x + 7, sw - 4, SYMS[i], y0 + 24, y1 - 16, 0.35 * nz); }
     }
     for (let i = 0; i < nz * 700; i++) { c.fillStyle = `rgba(148,163,184,${0.25 + rnd(i + 9) * 0.4})`; c.fillRect(x0 + rnd(i) * (x1 - x0), y0 + rnd(i + 500) * (y1 - y0), 2, 2); }
-    if (nz) { c.fillStyle = `rgba(7,11,20,${0.55 * nz})`; c.fillRect(x0 + 330, y0, 120, y1 - y0); text(c, "gain collapse", x0 + 390, y0 + 24, 12, COL.rd);
+    if (nz) { c.fillStyle = `rgba(11,15,23,${0.55 * nz})`; c.fillRect(x0 + 330, y0, 120, y1 - y0); text(c, "gain collapse", x0 + 390, y0 + 24, 12, COL.rd);
       text(c, `SNR ${(14 - 8 * nz).toFixed(0)} dB · echo +6 ms · drift +300 ppm`, W / 2, 490, 14, COL.rd); }
   } else if (k === 4) {
     c.strokeStyle = COL.dim; c.beginPath(); c.moveTo(80, 190); c.lineTo(880, 190); c.stroke();
@@ -73,7 +73,7 @@ function scene(c: C, k: number, p: number, time: number) {
     if (pk > 520) text(c, "correlation peak: frame locked", 520, 50, 14, COL.cy);
     const flip = new Set([2, 7, 11, 16, 20]), fixed = p > 0.6;
     for (let i = 0; i < 24; i++) {
-      const bad = flip.has(i) && !fixed, x = 100 + i * 32; c.fillStyle = bad ? COL.rd : fixed && flip.has(i) ? COL.gr : "#1e293b";
+      const bad = flip.has(i) && !fixed, x = 100 + i * 32; c.fillStyle = bad ? COL.rd : fixed && flip.has(i) ? COL.gr : "#232c3b";
       c.fillRect(x, 320, 26, 40); text(c, bad ? "✗" : String(SYMS[i] & 1), x + 13, 346, 14, COL.tx);
     }
     text(c, "pilots calibrate gain → soft decoding → FEC fixes flipped nibbles", W / 2, 420, 14, COL.dim);
@@ -105,10 +105,10 @@ export default function Intro({ onDone, embedded = false }: { onDone: () => void
   return (
     <div className={embedded ? "intro embedded" : "intro"}>
       <div className="introbar"><i style={{ width: `${pct}%` }} /></div>
-      <h1 className="logo">Silent<span>Air</span></h1>
-      <canvas ref={ref} width={W} height={H} />
-      <p className="cap">{cap}</p>
-      <button className="btn" onClick={onDone}>{embedded ? "Close" : "Skip · Enter app"}</button>
+      {!embedded && <h1 className="logo">Silent<span>Air</span></h1>}
+      <canvas ref={ref} width={W} height={H} role="img" aria-label="Animated explainer of how SilentAir sends text over sound" />
+      <p className="cap" aria-live="polite">{cap}</p>
+      <button className={embedded ? "btn ghost" : "btn"} onClick={onDone}>{embedded ? "Back to chat" : "Skip intro"}</button>
     </div>
   );
 }

@@ -17,8 +17,8 @@ MIN_SECONDS, MAX_SECONDS = 1, 40
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "fs": sa.FS, "payload_len": sa.PAYLOAD_LEN,
-            "bands": {k: v["name"] for k, v in sa.BANDS.items()}}
+    return {"ok": True, "fs": sa.FS, "payload_len": sa.PAYLOAD_LEN, "max_seconds": MAX_SECONDS,
+            "bands": {k: {"name": v["name"], "f_low": v["f_low"], "f_high": v["f_high"]} for k, v in sa.BANDS.items()}}
 
 
 @app.post("/api/encode")

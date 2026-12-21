@@ -87,3 +87,4 @@ code { font-family:var(--mono); font-size:.85em; background:var(--card2); paddin
 
 .bar .ctl { margin-left:auto; display:flex; gap:.5rem } .bar .ctl .btn { margin:0; padding:.35rem .8rem; font-size:.82rem }
 .pair { display:flex; gap:.5rem; align-items:center } .pair input { min-width:0 } small.err { color:var(--rd) }
+.ctl2 { display:flex; flex-wrap:wrap; gap:.5rem; justify-content:flex-end } .ctl2 .btn { margin:0 }

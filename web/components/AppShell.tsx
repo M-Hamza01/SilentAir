@@ -1,8 +1,8 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Chat, { Ev } from "./Chat";
 import Intro from "./Intro";
-import { Band, Cfg, Health, PRESET_BANDS, Rx, checkRange, decode, defaultCfg, encode, health, kHz, play, sleep } from "@/lib/radio";
+import { Band, Cfg, Health, PRESET_BANDS, Rx, checkRange, decode, defaultCfg, encode, health, kHz, play, sleep, stopPlayback } from "@/lib/radio";
 import { DATA_BYTES } from "@/lib/proto";
 
 const FRAME_BYTES = 5 + DATA_BYTES; // header + data, see lib/proto.ts
@@ -13,12 +13,50 @@ type Stats = { sent: number; acked: number; retry: number; recv: number; snr: nu
 function SoundCheck({ cfg, setCfg, h }: { cfg: Cfg; setCfg: (c: Cfg) => void; h: Health | null }) {
   const [rows, setRows] = useState<{ band: Band; ok: boolean; got: number; snr: number }[]>([]);
   const [noise, setNoise] = useState<number | null>(null), [busy, setBusy] = useState(false), [msg, setMsg] = useState("");
+  const halt = useRef(false);
+  const bands = PRESET_BANDS.includes(cfg.band) ? PRESET_BANDS : [...PRESET_BANDS, cfg.band];
+  const stopTest = () => { halt.current = true; stopPlayback(); };
+  /** Two-laptop test, sender side: plays one test frame per range, in order. The other laptop runs listenTest. */
+  async function sendTest() {
+    halt.current = false; setBusy(true); setRows([]); setNoise(null);
+    try {
+      for (let i = 5; i > 0 && !halt.current; i--) { setMsg(`Start listening on the other laptop. Sending in ${i}…`); await sleep(1000); }
+      for (const [i, band] of bands.entries()) {
+        if (halt.current) break;
+        setMsg(`Sending ${kHz(h, band) || band} (${i + 1}/${bands.length})…`);
+        await play(await encode("NUST-EE353", { ...cfg, band, rep: 2 }, 2)); if (!halt.current) await sleep(3000);
+      }
+      setMsg(halt.current ? "Stopped." : "All ranges sent. Read the result on the listening laptop.");
+    } catch (e) { setMsg("Failed: " + String(e)); } finally { setBusy(false); }
+  }
+  /** Two-laptop test, receiver side: decodes the rolling recording for every range and keeps each range's best result. */
+  async function listenTest() {
+    halt.current = false; setBusy(true); setNoise(null); setMsg("Listening. Start “Send test” on the other laptop (about 2.5 minutes).");
+    const best = new Map<Band, (typeof rows)[number]>(bands.map((band) => [band, { band, ok: false, got: 0, snr: 0 }]));
+    const show = () => setRows(bands.map((b) => best.get(b)!));
+    show(); const rx = new Rx();
+    try {
+      await rx.start(cfg); const end = Date.now() + bands.length * 19000 + 20000;
+      while (!halt.current && Date.now() < end && ![...best.values()].every((r) => r.ok)) {
+        await sleep(4000); if (rx.seconds() < 2) continue;
+        const snap = rx.snapshot();
+        for (const band of bands) {
+          if (best.get(band)!.ok) continue;
+          const d = await decode(snap, { ...cfg, band, rep: 2 }), got = d.ok_each.filter(Boolean).length;
+          if (got > best.get(band)!.got) best.set(band, { band, ok: d.ok && got === 2, got, snr: d.snr_db.length ? Math.min(...d.snr_db) : 0 });
+        }
+        show();
+      }
+      setMsg(halt.current ? "Stopped." : "Listening finished.");
+    } catch (e) { setMsg("Failed: " + String(e)); } finally { rx.stop(); setBusy(false); }
+  }
   async function run() {
+    halt.current = false;
     setBusy(true); setRows([]); setMsg("Stay quiet, measuring the noise floor…"); const rx = new Rx(); const out: typeof rows = [];
     try {
       await rx.start(cfg); await sleep(1500); setNoise(rx.level);
-      const bands = PRESET_BANDS.includes(cfg.band) ? PRESET_BANDS : [...PRESET_BANDS, cfg.band];
       for (const band of bands) {
+        if (halt.current) break;
         const c = { ...cfg, band, rep: 2 }; rx.clear(); setMsg(`Testing ${kHz(h, band) || band} (${out.length + 1}/${bands.length})…`);
         await play(await encode("NUST-EE353", c, 2)); await sleep(700);
         const d = await decode(rx.snapshot(), c);
@@ -33,8 +71,13 @@ function SoundCheck({ cfg, setCfg, h }: { cfg: Cfg; setCfg: (c: Cfg) => void; h:
   return (
     <div className="card">
       <div className="head">
-        <div><h2>Sound check</h2><p className="dim">Plays a test frame (both repeats) on each frequency range, including your custom one, through this laptop's own speaker and mic, then shows the ideal range, the one where no copy was lost. Takes about a minute and a half. Set the volume to about 60% first.</p></div>
-        <button className="btn" disabled={busy} onClick={run}>{busy ? "Running…" : "Run sound check"}</button>
+        <div><h2>Sound check</h2><p className="dim">Plays a test frame (both repeats) on each frequency range, including your custom one, through this laptop's own speaker and mic, then shows the ideal range, the one where no copy was lost. Takes about a minute and a half. To test between two laptops, open this page on both with the same custom range, press Listen test on the receiver, then Send test on the sender. Set the volume to about 60% first.</p></div>
+        <div className="ctl2">
+          <button className="btn" disabled={busy} onClick={run}>{busy ? "Running…" : "Run sound check"}</button>
+          <button className="btn ghost" disabled={busy} onClick={sendTest}>Send test (this laptop)</button>
+          <button className="btn ghost" disabled={busy} onClick={listenTest}>Listen test (other laptop)</button>
+          {busy && <button className="btn danger" onClick={stopTest}>Stop</button>}
+        </div>
       </div>
       {msg && <p className="note" role="status">{msg}</p>}
       {noise !== null && <p>Noise floor (RMS) <b>{noise.toFixed(4)}</b> <span className={`tag ${noise > 0.02 ? "bad" : "ok"}`}>{noise > 0.02 ? "Noisy room, expect failures" : "Quiet enough"}</span></p>}

@@ -1,8 +1,10 @@
 export const FS = 48000;
-export type Band = "high" | "ultra";
+/** A preset name ("high", "ultra") or a custom range in Hz written "LOW-HIGH", e.g. "9000-12000". */
+export type Band = string;
+export const PRESET_BANDS: Band[] = ["6000-9000", "9000-12000", "11000-14000", "high", "ultra", "19000-22000"];
 export interface Cfg { band: Band; rep: number; amp: number; room: string; mic: string }
 export const defaultCfg: Cfg = { band: "ultra", rep: 2, amp: 0.65, room: "", mic: "" };
-export interface Dec { ok: boolean; text: string; snr_db: number[]; packets: number; level: number }
+export interface Dec { ok: boolean; ok_each: boolean[]; text: string; snr_db: number[]; packets: number; level: number }
 
 let ctx: AudioContext | null = null, anMic: AnalyserNode, anPlay: AnalyserNode;
 let playing = false;
@@ -28,7 +30,14 @@ async function check(r: Response) {
 
 export interface Health { payload_len: number; max_seconds: number; bands: Record<Band, { name: string; f_low: number; f_high: number }> }
 export const health = async (): Promise<Health> => (await check(await fetch("/api/health"))).json();
-export const kHz = (h: Health | null, b: Band) => (h ? `${h.bands[b].f_low / 1000}–${h.bands[b].f_high / 1000} kHz` : "");
+export function bandRange(h: Health | null, b: Band): [number, number] | null {
+  const m = /^(\d+)-(\d+)$/.exec(b), x = h?.bands[b];
+  return m ? [+m[1], +m[2]] : x ? [x.f_low, x.f_high] : null;
+}
+export const kHz = (h: Health | null, b: Band) => { const r = bandRange(h, b); return r ? `${r[0] / 1000}–${r[1] / 1000} kHz` : ""; };
+/** Mirrors the backend limit; returns an error message or "". */
+export const checkRange = (lo: number, hi: number) =>
+  !(lo >= 2000 && hi <= 22000) ? "Use 2000–22000 Hz." : hi - lo < 1500 ? "Range must be at least 1500 Hz wide." : "";
 
 export async function encode(text: string, c: Cfg, rep = c.rep): Promise<Float32Array> {
   const r = await fetch("/api/encode", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -40,13 +49,16 @@ export async function decode(x: Float32Array, c: Cfg): Promise<Dec> {
     headers: { "Content-Type": "application/octet-stream" }, body: new Blob([x as BlobPart]) });
   return (await check(r)).json();
 }
+let cur: AudioBufferSourceNode | null = null;
+/** Cuts off the frame being played; its play() promise then resolves as usual. */
+export const stopPlayback = () => { try { cur?.stop(); } catch {} };
 export function play(x: Float32Array): Promise<void> {
   const { ctx, anPlay } = audio();
   const b = ctx.createBuffer(1, x.length, FS);
   b.copyToChannel(x as Float32Array<ArrayBuffer>, 0);
   const s = ctx.createBufferSource();
-  s.buffer = b; s.connect(anPlay); playing = true;
-  return new Promise((res) => { s.onended = () => { playing = false; res(); }; s.start(); });
+  s.buffer = b; s.connect(anPlay); playing = true; cur = s;
+  return new Promise((res) => { s.onended = () => { playing = false; cur = null; res(); }; s.start(); });
 }
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -81,6 +93,11 @@ export class Rx {
     const out = new Float32Array(this.n); let o = 0;
     for (const b of this.bufs) { out.set(b, o); o += b.length; }
     return out;
+  }
+  /** Resolves once the channel has been quiet for `ms` (the other side finished sending), or after `cap` ms. */
+  async quiet(sig: number, ms = 1000, cap = 20000) {
+    const lim = Math.max(sig * 0.15, 0.002); let q = 0;
+    for (let t = 0; t < cap; t += 100) { await sleep(100); q = this.level < lim ? q + 100 : 0; if (q >= ms) return; }
   }
   async tryDecode(c: Cfg, minS = 10): Promise<Dec | null> {
     if (this.busy || this.paused || this.n < FS * minS || this.peak < 0.002) return null;

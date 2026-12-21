@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import Chat, { Ev } from "./Chat";
 import Intro from "./Intro";
-import { Band, Cfg, Health, Rx, decode, defaultCfg, encode, health, kHz, play, sleep } from "@/lib/radio";
+import { Band, Cfg, Health, PRESET_BANDS, Rx, checkRange, decode, defaultCfg, encode, health, kHz, play, sleep } from "@/lib/radio";
 import { DATA_BYTES } from "@/lib/proto";
 
 const FRAME_BYTES = 5 + DATA_BYTES; // header + data, see lib/proto.ts
@@ -11,16 +11,20 @@ const TABS = ["Chat", "Sound check", "Results", "Settings", "How it works"] as c
 type Stats = { sent: number; acked: number; retry: number; recv: number; snr: number[] };
 
 function SoundCheck({ cfg, setCfg, h }: { cfg: Cfg; setCfg: (c: Cfg) => void; h: Health | null }) {
-  const [rows, setRows] = useState<{ band: Band; ok: boolean; snr: number }[]>([]);
+  const [rows, setRows] = useState<{ band: Band; ok: boolean; got: number; snr: number }[]>([]);
   const [noise, setNoise] = useState<number | null>(null), [busy, setBusy] = useState(false), [msg, setMsg] = useState("");
   async function run() {
     setBusy(true); setRows([]); setMsg("Stay quiet, measuring the noise floor…"); const rx = new Rx(); const out: typeof rows = [];
     try {
       await rx.start(cfg); await sleep(1500); setNoise(rx.level);
-      for (const band of ["high", "ultra"] as Band[]) {
-        const c = { ...cfg, band }; rx.clear(); setMsg(`Playing test frame on the ${band} band…`);
-        await play(await encode("NUST-EE353", c, 1)); await sleep(700);
-        const d = await decode(rx.snapshot(), c); out.push({ band, ok: d.ok, snr: d.snr_db[0] ?? 0 }); setRows([...out]);
+      const bands = PRESET_BANDS.includes(cfg.band) ? PRESET_BANDS : [...PRESET_BANDS, cfg.band];
+      for (const band of bands) {
+        const c = { ...cfg, band, rep: 2 }; rx.clear(); setMsg(`Testing ${kHz(h, band) || band} (${out.length + 1}/${bands.length})…`);
+        await play(await encode("NUST-EE353", c, 2)); await sleep(700);
+        const d = await decode(rx.snapshot(), c);
+        // "no signals lost": both copies of the frame must pass their integrity check
+        const got = d.ok_each.filter(Boolean).length;
+        out.push({ band, ok: d.ok && got === 2, got, snr: d.snr_db.length ? Math.min(...d.snr_db) : 0 }); setRows([...out]);
       }
       setMsg("Sound check complete.");
     } catch (e) { setMsg("Failed: " + String(e)); } finally { rx.stop(); setBusy(false); }
@@ -29,17 +33,17 @@ function SoundCheck({ cfg, setCfg, h }: { cfg: Cfg; setCfg: (c: Cfg) => void; h:
   return (
     <div className="card">
       <div className="head">
-        <div><h2>Sound check</h2><p className="dim">Plays a test frame on each band through this laptop's own speaker and mic, then recommends the better band. Set the volume to about 60% first.</p></div>
+        <div><h2>Sound check</h2><p className="dim">Plays a test frame (both repeats) on each frequency range, including your custom one, through this laptop's own speaker and mic, then shows the ideal range, the one where no copy was lost. Takes about a minute and a half. Set the volume to about 60% first.</p></div>
         <button className="btn" disabled={busy} onClick={run}>{busy ? "Running…" : "Run sound check"}</button>
       </div>
       {msg && <p className="note" role="status">{msg}</p>}
       {noise !== null && <p>Noise floor (RMS) <b>{noise.toFixed(4)}</b> <span className={`tag ${noise > 0.02 ? "bad" : "ok"}`}>{noise > 0.02 ? "Noisy room, expect failures" : "Quiet enough"}</span></p>}
-      {rows.length > 0 && <table><thead><tr><th>Band</th><th>Range</th><th>Decoded</th><th>SNR</th></tr></thead><tbody>
-        {rows.map((r) => <tr key={r.band}><td>{r.band}</td><td>{kHz(h, r.band)}</td><td><span className={`tag ${r.ok ? "ok" : "bad"}`}>{r.ok ? "Yes" : "No"}</span></td><td>{r.ok ? `${r.snr.toFixed(1)} dB` : "–"}</td></tr>)}</tbody></table>}
-      {!busy && rows.length === 2 && (best
-        ? <div className="rec"><span>Recommended band: <b>{best.band}</b>{cfg.band === best.band && " (already selected)"}</span>
+      {rows.length > 0 && <table><thead><tr><th>Band</th><th>Range</th><th>Packets decoded</th><th>SNR</th></tr></thead><tbody>
+        {rows.map((r) => <tr key={r.band}><td>{r.band}{best?.band === r.band && !busy && " ★"}</td><td>{kHz(h, r.band)}</td><td><span className={`tag ${r.ok ? "ok" : "bad"}`}>{r.got}/2{r.ok ? " none lost" : ""}</span></td><td>{r.got ? `${r.snr.toFixed(1)} dB` : "–"}</td></tr>)}</tbody></table>}
+      {!busy && rows.length > 1 && (best
+        ? <div className="rec"><span>Ideal frequency: <b>{kHz(h, best.band)}</b> <span className="dim">({best.band}, {best.snr.toFixed(1)} dB, no packets lost)</span>{cfg.band === best.band && " · already selected"}</span>
             {cfg.band !== best.band && <button className="btn" onClick={() => setCfg({ ...cfg, band: best.band })}>Use {best.band}</button>}</div>
-        : <p className="banner">Neither band decoded. Raise the volume, move closer, or reduce background noise.</p>)}
+        : <p className="banner">No range delivered every packet. Raise the volume, move closer, or reduce background noise.</p>)}
     </div>
   );
 }
@@ -62,15 +66,26 @@ function Results({ s }: { s: Stats }) {
 
 function Settings({ cfg, setCfg, h }: { cfg: Cfg; setCfg: (c: Cfg) => void; h: Health | null }) {
   const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
+  const m = /^(\d+)-(\d+)$/.exec(cfg.band);
+  const [custom, setCustom] = useState(!PRESET_BANDS.includes(cfg.band)), [lo, setLo] = useState(m ? m[1] : "9000"), [hi, setHi] = useState(m ? m[2] : "12000");
+  const rangeErr = custom ? checkRange(+lo, +hi) : "";
+  const applyCustom = (l: string, hh: string) => { if (!checkRange(+l, +hh)) setCfg({ ...cfg, band: `${+l}-${+hh}` }); };
   useEffect(() => { navigator.mediaDevices?.enumerateDevices().then((d) => setMics(d.filter((x) => x.kind === "audioinput"))).catch(() => {}); }, []);
   return (
     <div className="card">
       <h2>Settings</h2>
-      <p className="dim">Both laptops must use the same band, repeat count and room code.</p>
+      <p className="dim">Both laptops must use the same frequency range, repeat count and room code.</p>
       <div className="form">
-        <label><span className="lbl">Band</span><select value={cfg.band} onChange={(e) => setCfg({ ...cfg, band: e.target.value as Band })}>
-          {(["ultra", "high"] as Band[]).map((b) => <option key={b} value={b}>{b} · {kHz(h, b)}</option>)}</select>
-          <small className="dim">{h?.bands[cfg.band].name}</small></label>
+        <label><span className="lbl">Frequency range</span>
+          <select value={custom ? "custom" : cfg.band} onChange={(e) => { const v = e.target.value; setCustom(v === "custom"); if (v !== "custom") setCfg({ ...cfg, band: v }); else applyCustom(lo, hi); }}>
+            {PRESET_BANDS.map((b) => <option key={b} value={b}>{kHz(h, b)}{b === "high" || b === "ultra" ? ` · ${b}` : ""}</option>)}
+            <option value="custom">Custom…</option></select>
+          <small className="dim">Run Sound check to find the ideal range for your room.</small></label>
+        {custom && <label><span className="lbl">Custom range (Hz)</span>
+          <span className="pair"><input type="number" min={2000} max={22000} step={100} value={lo} onChange={(e) => { setLo(e.target.value); applyCustom(e.target.value, hi); }} aria-label="Low frequency in Hz" />
+            <span className="dim">to</span>
+            <input type="number" min={2000} max={22000} step={100} value={hi} onChange={(e) => { setHi(e.target.value); applyCustom(lo, e.target.value); }} aria-label="High frequency in Hz" /></span>
+          <small className={rangeErr ? "err" : "dim"}>{rangeErr || "Lower ranges are often louder on laptop speakers; higher ones are quieter to hear."}</small></label>}
         <label><span className="lbl">Room code</span><input value={cfg.room} maxLength={16} placeholder="open" onChange={(e) => setCfg({ ...cfg, room: e.target.value })} />
           <small className="dim">Frames from other rooms are ignored.</small></label>
         <label><span className="lbl">Repeat <b>{cfg.rep}×</b></span><input type="range" min={1} max={3} value={cfg.rep} onChange={(e) => setCfg({ ...cfg, rep: +e.target.value })} />
@@ -107,7 +122,7 @@ export default function AppShell() {
         </div>
         <div className="pills">
           <span className={`pill ${up === null ? "" : up ? "ok" : "bad"}`}><i />{up === null ? "Connecting…" : up ? "Backend online" : "Backend offline"}</span>
-          <span className="pill">{cfg.band}{h && ` · ${kHz(h, cfg.band)}`}</span>
+          <span className="pill">{kHz(h, cfg.band) || cfg.band}</span>
           <span className="pill">Room · {cfg.room || "open"}</span>
         </div>
       </header>

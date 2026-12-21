@@ -4,6 +4,7 @@ The modem uses four chirp symbols, periodic pilots, a systematic ``(10, 4)``
 block code, a two-byte integrity check, and soft combining across repeated frames. Run
 ``python silentair.py selftest`` for a deterministic channel test.
 """
+import re
 import sys
 import time
 import wave
@@ -29,6 +30,19 @@ BANDS = {
         sync_lo=15600, sync_hi=19400, bp_lo=15200, bp_hi=19700
     ),
 }
+
+def band_params(band):
+    """Named preset, or a custom range written "LOW-HIGH" in Hz (e.g. "9000-12000")."""
+    band = str(band)
+    if band in BANDS:
+        return BANDS[band]
+    m = re.fullmatch(r"(\d{4,5})-(\d{4,5})", band)
+    lo, hi = (int(m[1]), int(m[2])) if m else (0, 0)
+    if not (2000 <= lo and hi <= 22000 and hi - lo >= 1500):
+        raise ValueError(f"unknown band '{band}' (use a preset or LOW-HIGH Hz, 2000-22000, at least 1500 wide)")
+    return dict(name=f"Custom {lo / 1000:g}-{hi / 1000:g} kHz", f_low=lo, f_mid=(lo + hi) // 2, f_high=hi,
+                sync_lo=lo - 1000, sync_hi=hi + 200, bp_lo=lo - 1400, bp_hi=hi + 500)
+
 
 # Signal-processing helpers
 def taper(n, frac=0.18):
@@ -179,7 +193,7 @@ def nominal_span(chirp_ms, guard_ms, n_total_syms):
 
 
 def build_tx(msg, band, chirp_ms=22.0, guard_ms=20.0, amp=0.65, repeat=2):
-    p = BANDS[band]
+    p = band_params(band)
     dur = chirp_ms / 1000.0
     n_c, n_s = sym_lens(chirp_ms, guard_ms)
     schedule, _, raw_bits = get_symbol_schedule(msg)
@@ -258,7 +272,7 @@ def find_packets(x, p, D, max_packets=None):
 
 
 def decode_packet_v9(x, p1, p2, band, chirp_ms, guard_ms):
-    p = BANDS[band]
+    p = band_params(band)
     dur = chirp_ms / 1000.0
     n_c, n_s = sym_lens(chirp_ms, guard_ms)
     schedule, is_pilot, _ = get_symbol_schedule(MSG)
@@ -354,7 +368,7 @@ def decode_packet_v9(x, p1, p2, band, chirp_ms, guard_ms):
 
 
 def decode_rx(rec, band, chirp_ms=22.0, guard_ms=20.0, tx_bits=None, expected_rep=2, verbose=True):
-    p = BANDS[band]
+    p = band_params(band)
     x = bandpass(rec, p["bp_lo"], p["bp_hi"])
     schedule, _, _ = get_symbol_schedule(MSG)
     pk = find_packets(x, p, nominal_span(chirp_ms, guard_ms, len(schedule)), max_packets=expected_rep)

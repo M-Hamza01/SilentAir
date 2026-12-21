@@ -84,3 +84,6 @@ code { font-family:var(--mono); font-size:.85em; background:var(--card2); paddin
   .brand p { display:none } .tabs { width:100% }
 }
 @media (prefers-reduced-motion:reduce) { *, *::before, *::after { animation:none !important; transition:none !important } }
+
+.bar .ctl { margin-left:auto; display:flex; gap:.5rem } .bar .ctl .btn { margin:0; padding:.35rem .8rem; font-size:.82rem }
+.pair { display:flex; gap:.5rem; align-items:center } .pair input { min-width:0 } small.err { color:var(--rd) }

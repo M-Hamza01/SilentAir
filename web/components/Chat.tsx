@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Spectrogram from "./Spectrogram";
-import { Cfg, Rx, encode, play, sleep } from "@/lib/radio";
+import { Cfg, Rx, encode, play, sleep, stopPlayback } from "@/lib/radio";
 import { DATA_BYTES, MAX_CHUNKS, ackFrame, dataFrame, newId, parse, split } from "@/lib/proto";
 
 export interface Msg { id: string; mid: string; dir: "out" | "in"; text: string; done: number; total: number; t: number;
@@ -15,9 +15,10 @@ const meta = (m: Msg) => [TICK[m.status], m.total > 1 && m.done < m.total ? `${m
 export default function Chat({ cfg, onEvent }: { cfg: Cfg; onEvent: (e: Ev, snr?: number) => void }) {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [draft, setDraft] = useState(""), [err, setErr] = useState("");
-  const [phase, setPhase] = useState<"starting" | "listen" | "tx" | "nomic">("starting");
+  const [phase, setPhase] = useState<"starting" | "listen" | "tx" | "nomic" | "off">("starting");
   const [level, setLevel] = useState(0), [snr, setSnr] = useState<number | null>(null);
   const cfgRef = useRef(cfg), rx = useRef<Rx | null>(null), chain = useRef<Promise<unknown>>(Promise.resolve());
+  const gen = useRef(0), listenOn = useRef(true), [listening, setListening] = useState(true); // gen: bumped by Stop to cancel pending sends
   const txBusy = useRef(0), waiters = useRef(new Map<string, (v: boolean) => void>());
   const inbox = useRef(new Map<string, { parts: (string | null)[]; id: string }>()), finished = useRef(new Map<string, number>());
   const end = useRef<HTMLDivElement>(null), loaded = useRef(false);
@@ -27,6 +28,8 @@ export default function Chat({ cfg, onEvent }: { cfg: Cfg; onEvent: (e: Ev, snr?
   useEffect(() => { if (loaded.current) localStorage.setItem("silentair.history", JSON.stringify(msgs.slice(-200))); end.current?.scrollIntoView({ block: "end" }); }, [msgs]);
 
   useEffect(() => { // microphone + continuous decode loop
+    listenOn.current = listening;
+    if (!listening) { setPhase("off"); return; }
     const r = new Rx(); let dead = false;
     r.start(cfg).then(() => { if (!dead) { rx.current = r; setPhase("listen"); } }).catch(() => setPhase("nomic"));
     const meter = setInterval(() => setLevel(r.level), 250);
@@ -34,27 +37,37 @@ export default function Chat({ cfg, onEvent }: { cfg: Cfg; onEvent: (e: Ev, snr?
       if (txBusy.current) return;
       const d = await r.tryDecode(cfgRef.current);
       if (!d || !d.ok || txBusy.current) return;
-      r.clear(); handle(d.text, d.snr_db);
+      const sig = r.peak; r.clear(); handle(d.text, d.snr_db, sig);
     }, 4000);
     return () => { dead = true; rx.current = null; clearInterval(meter); clearInterval(loop); r.stop(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cfg.mic]);
+  }, [cfg.mic, listening]);
 
   const transmit = (frame: string, rep?: number) => {
+    const g = gen.current;
     const run = async () => {
+      if (g !== gen.current) throw new Error("Stopped");
       const r = rx.current; txBusy.current++; setPhase("tx"); if (r) r.paused = true;
-      try { await play(await encode(frame, cfgRef.current, rep)); await sleep(400); }
-      finally { if (r) { r.clear(); r.paused = false; } txBusy.current--; setPhase(rx.current ? "listen" : "nomic"); }
+      try { const x = await encode(frame, cfgRef.current, rep); if (g !== gen.current) throw new Error("Stopped"); await play(x); await sleep(400); }
+      finally { if (r) { r.clear(); r.paused = false; } txBusy.current--; setPhase(rx.current ? "listen" : listenOn.current ? "nomic" : "off"); }
     };
     const p = chain.current.then(run, run); chain.current = p.catch(() => {}); return p;
   };
 
-  function handle(text: string, snrs: number[]) {
+  function stopTx() {
+    gen.current++; stopPlayback();
+    waiters.current.forEach((w) => w(false)); waiters.current.clear();
+    setMsgs((all) => all.map((m) => (m.dir === "out" && (m.status === "sending" || m.status === "sent") ? { ...m, status: "failed" } : m)));
+  }
+
+  function handle(text: string, snrs: number[], sig: number) {
     const room = cfgRef.current.room, f = parse(text, room); if (!f) return;
     const s = snrs.length ? Math.max(...snrs) : undefined; if (s !== undefined) setSnr(s);
     if (f.t === "A") { const k = f.mid + f.i, w = waiters.current.get(k); if (w) { waiters.current.delete(k); w(true); } return; }
     onEvent("recv", s);
-    void transmit(ackFrame(room, f.mid, f.i), 1).catch(() => {});
+    // wait for the sender to finish its repeat copies, else our ACK lands while its mic is still paused
+    const g = gen.current;
+    void (async () => { await rx.current?.quiet(sig); if (g === gen.current) await transmit(ackFrame(room, f.mid, f.i), 1); })().catch(() => {});
     if (Date.now() - (finished.current.get(f.mid) ?? 0) < 300000) return; // duplicate retry: re-ACKed only
     let box = inbox.current.get(f.mid);
     if (!box) { box = { parts: Array(f.n).fill(null), id: `in-${f.mid}-${Date.now()}` }; inbox.current.set(f.mid, box); }
@@ -72,23 +85,25 @@ export default function Chat({ cfg, onEvent }: { cfg: Cfg; onEvent: (e: Ev, snr?
     const mid = newId(), id = `out-${mid}-${Date.now()}`, room = cfgRef.current.room;
     const set = (p: Partial<Msg>) => setMsgs((m) => m.map((x) => (x.id === id ? { ...x, ...p } : x)));
     setMsgs((m) => [...m, { id, mid, dir: "out", text, status: "sending", done: 0, total: parts.length, t: Date.now() }]);
+    const g = gen.current;
     for (let i = 0; i < parts.length; i++) {
       let ok = false;
-      for (let a = 0; a < 3 && !ok; a++) {
+      for (let a = 0; a < 3 && !ok && g === gen.current; a++) {
         if (a) onEvent("retry");
         set({ status: "sending" });
-        try { await transmit(dataFrame(room, mid, i, parts.length, parts[i])); } catch (e) { set({ status: "failed" }); setErr(e instanceof TypeError ? "Can't reach the server. Is the backend running?" : String((e as Error).message)); return; }
+        try { await transmit(dataFrame(room, mid, i, parts.length, parts[i])); } catch (e) { set({ status: "failed" }); if (g !== gen.current) return; setErr(e instanceof TypeError ? "Can't reach the server. Is the backend running?" : String((e as Error).message)); return; }
         onEvent("sent"); set({ status: "sent" });
         ok = await new Promise<boolean>((res) => { const k = mid + i; waiters.current.set(k, res);
           setTimeout(() => { if (waiters.current.get(k) === res) { waiters.current.delete(k); res(false); } }, ACK_WAIT); });
       }
-      if (!ok) { set({ status: "failed" }); return; }
+      if (g !== gen.current || !ok) { set({ status: "failed" }); return; }
       onEvent("acked"); set({ done: i + 1 });
     }
     set({ status: "delivered" });
   }
 
-  const label = { starting: "Starting mic…", listen: "Listening", tx: "Transmitting", nomic: "Mic unavailable (send only)" }[phase];
+  const label = { starting: "Starting mic…", listen: "Listening", tx: "Transmitting", nomic: "Mic unavailable (send only)", off: "Listening stopped" }[phase];
+  const sending = phase === "tx" || msgs.some((m) => m.dir === "out" && (m.status === "sending" || m.status === "sent"));
   const bytes = new TextEncoder().encode(draft).length, max = MAX_CHUNKS * DATA_BYTES;
   return (
     <div className="chat">
@@ -96,6 +111,10 @@ export default function Chat({ cfg, onEvent }: { cfg: Cfg; onEvent: (e: Ev, snr?
         <span className={`status ${phase}`} role="status"><i />{label}</span>
         <span className="stat"><span className="dim">Mic</span><span className="meter" role="meter" aria-label="Microphone level" aria-valuenow={Math.round(Math.min(100, level * 900))}><i style={{ width: `${Math.min(100, level * 900)}%` }} /></span></span>
         <span className="stat"><span className="dim">Last SNR</span><b>{snr === null ? "–" : `${snr.toFixed(0)} dB`}</b></span>
+        <span className="ctl">
+          <button className="btn ghost" onClick={() => setListening((v) => !v)}>{listening ? "Stop listening" : "Start listening"}</button>
+          <button className="btn danger" disabled={!sending} onClick={stopTx}>Stop sending</button>
+        </span>
       </div>
       <div className="msgs">
         {msgs.length === 0 && <div className="empty"><b>No messages yet</b>

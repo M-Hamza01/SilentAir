@@ -23,8 +23,15 @@ class ApiTests(unittest.TestCase):
         self.assertTrue(d["ok"])
         self.assertEqual(d["text"].rstrip(), "Dab0hello")
 
+    def test_custom_frequency_range_round_trip(self):
+        r = client.post("/api/encode", json={"text": "Dab0hello", "band": "9000-12000", "rep": 1})
+        self.assertEqual(r.status_code, 200)
+        tail = np.zeros(48000, dtype="<f4").tobytes()
+        d = client.post("/api/decode?band=9000-12000&rep=1", content=r.content + tail).json()
+        self.assertTrue(d["ok"])
+
     def test_encode_rejects_bad_input(self):
-        for body in ({"text": "héllo wörld"}, {"text": "hi", "band": "x"}, {"text": "hi", "amp": "loud"}):
+        for body in ({"text": "héllo wörld"}, {"text": "hi", "band": "x"}, {"text": "hi", "band": "9000-9500"}, {"text": "hi", "band": [1]}, {"text": "hi", "amp": "loud"}):
             self.assertEqual(client.post("/api/encode", json=body).status_code, 400, body)
 
     def test_decode_rejects_short_recording(self):

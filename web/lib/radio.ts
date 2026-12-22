@@ -37,7 +37,7 @@ export function bandRange(h: Health | null, b: Band): [number, number] | null {
 export const kHz = (h: Health | null, b: Band) => { const r = bandRange(h, b); return r ? `${r[0] / 1000}–${r[1] / 1000} kHz` : ""; };
 /** Mirrors the backend limit; returns an error message or "". */
 export const checkRange = (lo: number, hi: number) =>
-  !(lo >= 2000 && hi <= 22000) ? "Use 2000–22000 Hz." : hi - lo < 1500 ? "Range must be at least 1500 Hz wide." : "";
+  !(Number.isInteger(lo) && Number.isInteger(hi) && lo >= 2000 && hi <= 22000) ? "Use whole frequencies from 2000–22000 Hz." : hi - lo < 1500 ? "Range must be at least 1500 Hz wide." : "";
 
 export async function encode(text: string, c: Cfg, rep = c.rep): Promise<Float32Array> {
   const r = await fetch("/api/encode", { method: "POST", headers: { "Content-Type": "application/json" },
@@ -99,9 +99,17 @@ export class Rx {
     const lim = Math.max(sig * 0.15, 0.002); let q = 0;
     for (let t = 0; t < cap; t += 100) { await sleep(100); q = this.level < lim ? q + 100 : 0; if (q >= ms) return; }
   }
-  async tryDecode(c: Cfg, minS = 10): Promise<Dec | null> {
+  async tryDecode(c: Cfg, minS = 10): Promise<(Dec & { band: Band }) | null> {
     if (this.busy || this.paused || this.n < FS * minS || this.peak < 0.002) return null;
     this.busy = true;
-    try { return await decode(this.snapshot(), c); } catch { return null; } finally { this.busy = false; }
+    try {
+      const samples = this.snapshot();
+      for (const band of new Set([c.band, ...PRESET_BANDS])) {
+        if (this.paused) return null;
+        const result = await decode(samples, { ...c, band });
+        if (result.ok) return { ...result, band };
+      }
+      return null;
+    } catch { return null; } finally { this.busy = false; }
   }
 }

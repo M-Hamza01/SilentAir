@@ -1,10 +1,8 @@
 """Build the EE353 Stage 2 milestone report."""
 
 from pathlib import Path
-from datetime import datetime
 
 from docx import Document
-from docx.enum.section import WD_SECTION
 from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT, WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
@@ -14,7 +12,6 @@ from docx.shared import Inches, Pt, RGBColor
 
 OUTPUT = Path(__file__).with_name("EE353_Stage2_Milestone_SilentAir.docx")
 BLUE = "1F4E79"
-LIGHT_BLUE = "D9EAF7"
 
 
 def shade(cell, color):
@@ -24,7 +21,7 @@ def shade(cell, color):
     properties.append(element)
 
 
-def set_cell_text(cell, text, bold=False, color=None, size=7.7):
+def set_cell_text(cell, text, bold=False, color=None, size=9.5):
     cell.text = ""
     paragraph = cell.paragraphs[0]
     paragraph.paragraph_format.space_after = Pt(0)
@@ -50,6 +47,9 @@ def add_table(document, headers, rows, widths=None):
             if row_index % 2:
                 shade(cells[index], "F3F7FA")
     if widths:
+        table.autofit = False
+        for column, width in zip(table.columns, widths):
+            column.width = Inches(width)
         for row in table.rows:
             for index, width in enumerate(widths):
                 row.cells[index].width = Inches(width)
@@ -57,25 +57,25 @@ def add_table(document, headers, rows, widths=None):
 
 
 def heading(document, text):
-    paragraph = document.add_paragraph()
-    paragraph.paragraph_format.space_before = Pt(4)
-    paragraph.paragraph_format.space_after = Pt(1)
+    paragraph = document.add_paragraph(style="Heading 1")
+    paragraph.paragraph_format.space_before = Pt(8)
+    paragraph.paragraph_format.space_after = Pt(3)
     run = paragraph.add_run(text)
     run.bold = True
-    run.font.size = Pt(10.5)
+    run.font.size = Pt(12)
     run.font.color.rgb = RGBColor.from_string(BLUE)
 
 
 def body(document, text):
     paragraph = document.add_paragraph(text)
     paragraph.paragraph_format.space_after = Pt(2)
-    paragraph.paragraph_format.line_spacing = 1.03
+    paragraph.paragraph_format.line_spacing = 1.08
     return paragraph
 
 
 def bullet(document, label, text):
     paragraph = document.add_paragraph(style="List Bullet")
-    paragraph.paragraph_format.space_after = Pt(1)
+    paragraph.paragraph_format.space_after = Pt(3)
     label_run = paragraph.add_run(label)
     label_run.bold = True
     paragraph.add_run(text)
@@ -89,7 +89,7 @@ def configure(document):
         section.right_margin = Inches(0.55)
     normal = document.styles["Normal"]
     normal.font.name = "Calibri"
-    normal.font.size = Pt(8.7)
+    normal.font.size = Pt(11)
     normal.paragraph_format.space_after = Pt(2)
 
 
@@ -99,14 +99,14 @@ def add_header(document):
     title.paragraph_format.space_after = Pt(2)
     first = title.add_run("NATIONAL UNIVERSITY OF SCIENCES AND TECHNOLOGY\n")
     first.bold = True
-    first.font.size = Pt(11.5)
+    first.font.size = Pt(13)
     first.font.color.rgb = RGBColor.from_string(BLUE)
     second = title.add_run("EE-353 Computer Networks — Stage 2 Milestone Report\n")
     second.bold = True
-    second.font.size = Pt(10.5)
-    third = title.add_run("SilentAir: Echo- and Gain-Resilient Ultrasonic Device-to-Device Communication")
+    second.font.size = Pt(12)
+    third = title.add_run("SilentAir | High-Frequency Acoustic Device-to-Device Link")
     third.bold = True
-    third.font.size = Pt(10)
+    third.font.size = Pt(12)
 
     add_table(
         document,
@@ -123,94 +123,113 @@ def add_header(document):
 def build_report():
     document = Document()
     properties = document.core_properties
-    properties.title = "EE353 Stage 2 Milestone Report — SilentAir"
+    properties.title = "EE353 Stage 2 Milestone Report | SilentAir"
     properties.subject = "Computer Networks project milestone"
     properties.author = "SilentAir Project Team"
     properties.last_modified_by = "SilentAir Project Team"
     properties.comments = ""
-    properties.created = datetime(2026, 11, 26, 18, 0)
-    properties.modified = datetime(2026, 11, 26, 18, 0)
     configure(document)
     add_header(document)
 
-    heading(document, "1. Progress overview and refined problem statement")
+    heading(document, "Progress and refined problem statement")
     body(
         document,
-        "SilentAir has progressed from a proposal to two runnable Python modems: a conventional binary-FSK baseline and the proposed 4-ary chirp link. Both provide frame construction, synchronization, CRC checking, audio I/O, and reproducible tests. The current problem is reliable exchange of short data between nearby commodity laptops when radio or network connectivity is unavailable. Fixed ultrasonic tones are strongly affected by speaker roll-off, standing-wave nulls, room echoes, audio gain control, and independent sound-card clocks; high received signal strength therefore does not guarantee a valid frame.",
+        "SilentAir implements a short-message link over laptop speakers and microphones "
+        "for nearby devices without a usable network connection. The Stage 2 prototype "
+        "includes an uncoded binary FSK baseline, a 4-ary chirp modem, live audio modes, "
+        "and offline tests. The evaluation focuses on whether the receiver can recover "
+        "a complete message when speaker roll-off, room echoes, gain changes, and "
+        "independent audio clocks distort a frame.",
     )
 
-    heading(document, "2. Defined system features")
-    bullet(document, "Two operating bands: ", "13.5–16.2 kHz near-ultrasonic and 16.4–19.2 kHz ultrasonic modes at 48 kHz sampling.")
-    bullet(document, "Frame integrity: ", "10-byte text payload, CRC-16, preamble/postamble detection, and explicit packet-delivery reporting.")
-    bullet(document, "Proposed physical/link layer: ", "single-envelope 4-CSK, cosine-tapered symbols, periodic pilot blocks, interleaved (10,4) coding, and repeated-frame soft combining.")
-    bullet(document, "Evaluation: ", "raw BER, CRC-verified packet delivery ratio (PDR), correlation SNR, clock drift, and FEC corrections.")
-
-    heading(document, "3. Initial implementation and baseline")
+    heading(document, "System features and initial implementation")
+    bullet(document, "Audio and framing. ", "48 kHz mono audio in two data bands (13.5–16.2 and 16.4–19.2 kHz). Each frame carries 10 payload bytes and a two-byte integrity check formed from the low 16 bits of CRC-32.")
+    bullet(document, "Baseline. ", "The reference modem maps bits to two stationary tones, locates a 16-symbol alternating preamble, and demodulates by non-coherent I/Q energy. Ultrasonic-mode tones are 16.8 and 18.8 kHz.")
+    bullet(document, "Evaluation. ", "Tests record CRC-valid delivery, raw bit error rate (BER) when the payload is known, and correlation SNR. The chirp receiver also estimates clock drift and reports FEC corrections.")
     body(
         document,
-        "The baseline maps each bit to one of two stationary tones (16.8 or 18.8 kHz in ultrasonic mode), uses an alternating synchronization preamble, and detects each bit with non-coherent I/Q energy. It is intentionally uncoded so it represents the existing FSK approach. Its deterministic 12 dB additive-noise test decodes all 96 payload/CRC bits and passes CRC, confirming that the implementation works under an idealized channel. On laptop loopback, earlier measurements recorded only 61.3–65.0% bit accuracy and 0% complete packet delivery, indicating that hardware/channel effects—not basic encoder correctness—are the limiting factor.",
+        "In the baseline self-test, a frame with seeded 12 dB additive noise decoded "
+        "with 0 errors in 96 payload and check bits and passed the integrity check.",
     )
 
-    heading(document, "4. Implemented SilentAir processing path")
+    heading(document, "Proposed improvement")
+    body(
+        document,
+        "SilentAir carries two coded bits per symbol using one of four tapered chirps. "
+        "Each chirp sweeps a sub-band to reduce sensitivity to narrow frequency nulls. "
+        "Start and end chirps occupy separate bands. The receiver validates their "
+        "spacing and uses pilot blocks every 15 data symbols to adjust sampling time "
+        "and update per-symbol gain estimates.",
+    )
+    body(
+        document,
+        "The transmitter interleaves a (10,4) block code across the frame to spread "
+        "burst errors. The implemented code has minimum Hamming distance 4. The "
+        "receiver scores all 16 codewords using soft bit metrics and can combine "
+        "repeated copies using pilot-quality weights before checking payload integrity.",
+    )
+
+    document.add_page_break()
+
+    heading(document, "Initial experiments and preliminary comparison")
+    body(
+        document,
+        "Table 1. Single-transmission simulation using the same payload and channel "
+        "model for both modems. Each band uses five seeds at 10 dB with multipath, "
+        "speaker roll-off, and clock offsets from −400 to +400 ppm. Delivery requires "
+        "a matching payload and a valid check.",
+    )
     add_table(
         document,
-        ["Stage", "Current implementation"],
+        ["Data band", "Binary FSK", "SilentAir 4-CSK"],
         [
-            ["Transmit", "CRC → (10,4) coding → bit interleaving → 4-CSK symbols → periodic pilots → repeated frame"],
-            ["Synchronize", "Frequency-disjoint double-chirp preamble/postamble correlation and packet-span validation"],
-            ["Track", "Pilot-based fine timing, mid-frame clock re-centering, and per-state EWMA gain estimates"],
-            ["Recover", "Soft bit metrics → quality-weighted combining → block decoding → CRC verification"],
+            ["13.5–16.2 kHz", "1/5", "1/5"],
+            ["16.4–19.2 kHz", "1/5", "3/5"],
+            ["Generated TX duration", "2.688 s", "8.176 s"],
         ],
-        [1.05, 5.95],
+        [2.7, 2.1, 2.6],
     )
-
-    document.add_section(WD_SECTION.NEW_PAGE)
-    configure(document)
-
-    heading(document, "5. Initial experimental results")
     body(
         document,
-        "The table below was recomputed from four stored 48 kHz loopback frames carrying “NUST-EE353.” All four frames passed CRC after FEC. Raw BER is measured before block decoding; PDR counts frames whose decoded payload passed CRC.",
+        "SilentAir delivered more messages in the higher band and matched FSK in the "
+        "lower band. With one copy per message, SilentAir's generated transmission "
+        "lasted about three times as long, including coding, guards, pilots, and synchronization.",
+    )
+
+    body(
+        document,
+        "Table 2. Replay of archived high-frequency acoustic captures. Raw BER is "
+        "measured before FEC. The last column counts detected copies that passed the "
+        "integrity check.",
     )
     add_table(
         document,
-        ["Method / band", "Frames", "Mean raw BER", "Mean corr. SNR", "CRC PDR"],
+        ["Capture", "Raw BER", "Mean corr. SNR", "CRC-valid / detected"],
         [
-            ["Binary FSK / laptop loopback", "Prior trials", "35.0–38.7%", "48.6 dB", "0%"],
-            ["SilentAir / 13.5–16.2 kHz", "2", "5.42%", "46.9 dB", "2/2 (100%)"],
-            ["SilentAir / 16.4–19.2 kHz", "2", "4.17%", "40.4 dB", "2/2 (100%)"],
+            ["Loopback / 13.5–16.2 kHz", "5.42%", "46.9 dB", "2/2"],
+            ["Loopback / 16.4–19.2 kHz", "4.17%", "40.4 dB", "2/2"],
+            ["Two laptops / 13.5–16.2 kHz", "—", "52.2 dB", "1/1"],
+            ["Two laptops / 16.4–19.2 kHz", "—", "68.6 dB", "1/1"],
         ],
-        [2.15, 0.65, 1.2, 1.2, 1.1],
+        [2.70, 0.95, 1.65, 2.1],
     )
     body(
         document,
-        "Preliminary comparison: the chirp design reduced pre-decoder errors by roughly 30 percentage points and recovered every stored loopback frame even at lower measured SNR. Separate two-laptop recordings in both bands also produced CRC-valid payloads, establishing that the implementation operates across distinct audio devices. These are milestone-scale trials; larger distance and orientation sweeps are still required before final conclusions.",
+        "The two-laptop captures lack reference payloads for BER calculation. The "
+        "Stage 1 proposal recorded 35.0–38.7% BER and zero delivery in earlier FSK "
+        "hardware trials. These measurements came from separate trials. Next experiments will measure delivery and "
+        "goodput across distance and compare both modems on the same devices and placement.",
     )
 
-    heading(document, "6. Proposed improvement and rationale")
+    heading(document, "Current source code and evidence")
     body(
         document,
-        "The main improvement is to replace long stationary FSK tones with one tapered chirp selected from four orthogonal time-frequency patterns. A chirp spreads each symbol across a band, reducing sensitivity to a narrow spectral null while carrying two bits per symbol. Known pilot blocks every 15 data symbols update both timing and per-symbol gain, so the receiver can follow clock error and mid-frame gain changes. Interleaving separates burst errors, the distance-5 block code corrects damaged codewords using soft metrics, and quality-weighted combining uses the stronger evidence from repeated frames.",
+        "SilentAir_Stage2_Source.zip contains both modems, the test suite, the four "
+        "recordings used in Table 2, and instructions for regenerating both tables "
+        "with milestone_results.py.",
     )
-
-    heading(document, "7. Current limitations and next experiments")
-    bullet(document, "Scale: ", "repeat at least 20 trials per band at 1 m, 3 m, and 5 m, including line-of-sight and obstructed placement.")
-    bullet(document, "Ablation: ", "disable pilots, FEC, and combining separately to quantify the contribution of each component.")
-    bullet(document, "Fair comparison: ", "record FSK and SilentAir in the same session, volume, devices, payload, and geometry; report confidence intervals and frame duration.")
-    bullet(document, "Usability: ", "remove the fixed demonstration payload and add a command-line message argument before the final release.")
-
-    heading(document, "8. Current source code")
-    source = document.add_paragraph()
-    source.paragraph_format.space_after = Pt(1)
-    source.add_run("Repository: ").bold = True
-    source.add_run("https://github.com/M-Hamza01/SilentAir")
-    body(
-        document,
-        "Key files: silentair.py (proposed modem and simulation), baseline_fsk.py (existing approach), tests/test_modems.py (repeatable checks), README.md (setup and experiment commands). Report date: 26 November 2026.",
-    )
-
     document.save(OUTPUT)
-    print(f"wrote {OUTPUT}")
+    print(f"Wrote {OUTPUT}")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import Spectrogram from "./Spectrogram";
-import { Cfg, Rx, encode, play, sleep, stopPlayback } from "@/lib/radio";
+import { Band, Cfg, Health, PRESET_BANDS, Rx, encode, kHz, play, sleep, stopPlayback } from "@/lib/radio";
 import { DATA_BYTES, MAX_CHUNKS, ackFrame, dataFrame, newId, parse, split } from "@/lib/proto";
 
 export interface Msg { id: string; mid: string; dir: "out" | "in"; text: string; done: number; total: number; t: number;
@@ -12,7 +12,7 @@ const ACK_WAIT = 30000;
 const TICK: Record<Msg["status"], string> = { sending: "Sending…", sent: "Awaiting ACK", delivered: "✓✓ Delivered", failed: "✗ Failed", receiving: "Receiving…", received: "" };
 const meta = (m: Msg) => [TICK[m.status], m.total > 1 && m.done < m.total ? `${m.done}/${m.total} chunks` : ""].filter(Boolean).join(" · ");
 
-export default function Chat({ cfg, onEvent }: { cfg: Cfg; onEvent: (e: Ev, snr?: number) => void }) {
+export default function Chat({ cfg, setCfg, h, onEvent, suspended = false }: { cfg: Cfg; setCfg: (cfg: Cfg) => void; h: Health | null; onEvent: (e: Ev, snr?: number) => void; suspended?: boolean }) {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [draft, setDraft] = useState(""), [err, setErr] = useState("");
   const [phase, setPhase] = useState<"starting" | "listen" | "tx" | "nomic" | "off">("starting");
@@ -29,26 +29,26 @@ export default function Chat({ cfg, onEvent }: { cfg: Cfg; onEvent: (e: Ev, snr?
 
   useEffect(() => { // microphone + continuous decode loop
     listenOn.current = listening;
-    if (!listening) { setPhase("off"); return; }
+    if (!listening || suspended) { setPhase("off"); return; }
     const r = new Rx(); let dead = false;
-    r.start(cfg).then(() => { if (!dead) { rx.current = r; setPhase("listen"); } }).catch(() => setPhase("nomic"));
+    r.start(cfg).then(() => { if (!dead) { rx.current = r; setPhase("listen"); } else r.stop(); }).catch(() => { if (!dead) setPhase("nomic"); });
     const meter = setInterval(() => setLevel(r.level), 250);
     const loop = setInterval(async () => {
       if (txBusy.current) return;
       const d = await r.tryDecode(cfgRef.current);
-      if (!d || !d.ok || txBusy.current) return;
-      const sig = r.peak; r.clear(); handle(d.text, d.snr_db, sig);
+      if (dead || !d || !d.ok || txBusy.current) return;
+      const sig = r.peak; r.clear(); handle(d.text, d.snr_db, sig, d.band);
     }, 4000);
     return () => { dead = true; rx.current = null; clearInterval(meter); clearInterval(loop); r.stop(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cfg.mic, listening]);
+  }, [cfg.mic, listening, suspended]);
 
-  const transmit = (frame: string, rep?: number) => {
+  const transmit = (frame: string, rep?: number, band = cfgRef.current.band) => {
     const g = gen.current;
     const run = async () => {
       if (g !== gen.current) throw new Error("Stopped");
       const r = rx.current; txBusy.current++; setPhase("tx"); if (r) r.paused = true;
-      try { const x = await encode(frame, cfgRef.current, rep); if (g !== gen.current) throw new Error("Stopped"); await play(x); await sleep(400); }
+      try { const x = await encode(frame, { ...cfgRef.current, band }, rep); if (g !== gen.current) throw new Error("Stopped"); await play(x); await sleep(400); }
       finally { if (r) { r.clear(); r.paused = false; } txBusy.current--; setPhase(rx.current ? "listen" : listenOn.current ? "nomic" : "off"); }
     };
     const p = chain.current.then(run, run); chain.current = p.catch(() => {}); return p;
@@ -60,14 +60,14 @@ export default function Chat({ cfg, onEvent }: { cfg: Cfg; onEvent: (e: Ev, snr?
     setMsgs((all) => all.map((m) => (m.dir === "out" && (m.status === "sending" || m.status === "sent") ? { ...m, status: "failed" } : m)));
   }
 
-  function handle(text: string, snrs: number[], sig: number) {
+  function handle(text: string, snrs: number[], sig: number, band: Band) {
     const room = cfgRef.current.room, f = parse(text, room); if (!f) return;
     const s = snrs.length ? Math.max(...snrs) : undefined; if (s !== undefined) setSnr(s);
     if (f.t === "A") { const k = f.mid + f.i, w = waiters.current.get(k); if (w) { waiters.current.delete(k); w(true); } return; }
     onEvent("recv", s);
     // wait for the sender to finish its repeat copies, else our ACK lands while its mic is still paused
     const g = gen.current;
-    void (async () => { await rx.current?.quiet(sig); if (g === gen.current) await transmit(ackFrame(room, f.mid, f.i), 1); })().catch(() => {});
+    void (async () => { await rx.current?.quiet(sig); if (g === gen.current) await transmit(ackFrame(room, f.mid, f.i), 1, band); })().catch(() => {});
     if (Date.now() - (finished.current.get(f.mid) ?? 0) < 300000) return; // duplicate retry: re-ACKed only
     let box = inbox.current.get(f.mid);
     if (!box) { box = { parts: Array(f.n).fill(null), id: `in-${f.mid}-${Date.now()}` }; inbox.current.set(f.mid, box); }
@@ -107,6 +107,14 @@ export default function Chat({ cfg, onEvent }: { cfg: Cfg; onEvent: (e: Ev, snr?
   const bytes = new TextEncoder().encode(draft).length, max = MAX_CHUNKS * DATA_BYTES;
   return (
     <div className="chat">
+      <div className="chat-frequency">
+        <label>Send frequency
+          <select value={cfg.band} disabled={sending} onChange={(e) => setCfg({ ...cfg, band: e.target.value })}>
+            {[...new Set([...PRESET_BANDS, cfg.band])].map((band) => <option key={band} value={band}>{kHz(h, band) || band}</option>)}
+          </select>
+        </label>
+        <p className="dim">Automatically receives all six preset ranges and your selected custom range. Use the same room code. For a custom range, select it on both devices in Settings.</p>
+      </div>
       <div className="bar">
         <span className={`status ${phase}`} role="status"><i />{label}</span>
         <span className="stat"><span className="dim">Mic</span><span className="meter" role="meter" aria-label="Microphone level" aria-valuenow={Math.round(Math.min(100, level * 900))}><i style={{ width: `${Math.min(100, level * 900)}%` }} /></span></span>
@@ -118,7 +126,7 @@ export default function Chat({ cfg, onEvent }: { cfg: Cfg; onEvent: (e: Ev, snr?
       </div>
       <div className="msgs">
         {msgs.length === 0 && <div className="empty"><b>No messages yet</b>
-          <p className="dim">Open SilentAir on a second laptop with the same room code and band, then say hi. Each frame takes about 8–16 s of airtime.</p></div>}
+          <p className="dim">Open SilentAir on a second laptop with the same room code, choose a send frequency, then say hi. Each frame takes about 8–16 s of airtime.</p></div>}
         {msgs.map((m) => (
           <div key={m.id} className={`bub ${m.dir} ${m.status}`}>
             <div>{m.text}</div>
